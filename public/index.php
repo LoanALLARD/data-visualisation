@@ -36,11 +36,9 @@ page_debut('Accueil', '', 'RobinIA cartographie les usages des images sur le web
           <span class="tag"><?php foreach (RB_TYPES as $t): ?><span class="dot bg-<?= $t['c'] ?>" style="width: 7px; height: 7px;"></span><?php endforeach; ?>Site, coloré par type</span>
         </div>
       </div>
-      <div class="viz-scroll">
-        <div class="reseau" data-reseau data-src="donnees-reseau" data-largeur="1200" data-hauteur="560" style="min-width: 720px;"></div>
-      </div>
+      <div class="reseau" data-reseau data-src="donnees-reseau" data-largeur="1200" data-hauteur="560"></div>
       <div class="row" style="justify-content: space-between; align-items: center; gap: 12px;">
-        <p class="xs faint">Taille d'un point : nombre d'usages. Survolez un point pour le détail, cliquez sur une image pour ouvrir sa fiche.</p>
+        <p class="xs faint">Taille d'un point : nombre d'usages. Cliquez sur un point pour l'ouvrir dans l'explorateur. Pour zoomer : Ctrl (ou ⌘) + molette, ou les boutons + et −.</p>
         <a class="btn btn-ghost btn-sm" href="explorer.php">Explorer tout le réseau</a>
       </div>
     </figure>

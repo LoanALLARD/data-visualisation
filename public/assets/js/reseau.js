@@ -1,213 +1,394 @@
-/* RobinIA : réseau auteurs → images → sites (D3-force).
-   Conteneur : <div data-reseau data-src="id-json" data-largeur="1200" data-hauteur="560" [data-explorer]>
-   La mise en page est calculée une fois (positions stables), puis les filtres masquent ou estompent. */
+/* RobinIA : réseau auteurs → images → sites (D3-force, zoom, panneau de détail).
+   Conteneur : <div data-reseau data-src="id-json" data-largeur="1000" data-hauteur="700" [data-explorer] [data-selection="a1"]>
+   - molette : zoom (sur l'accueil, Ctrl ou ⌘ + molette, pour ne pas bloquer le défilement de la page)
+   - glisser le fond : se déplacer ; glisser un point : le déplacer
+   - survol : met en avant le point et ses voisins
+   - clic : dans l'explorateur, sélectionne le point et met à jour le panneau latéral (#panneau-detail) ;
+            sur l'accueil, ouvre l'explorateur avec ce point sélectionné */
 (function () {
   'use strict';
   const { montrer, cacher, esc, nb, LABELS, COULEUR, TYPES } = window.RB;
   const ANGLES = { presse: -2.5, reseaux: -0.62, blogs: 0.55, ecommerce: 1.95, ia: 3.05 };
   const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const PARAM = { a: 'auteur', i: 'image', s: 'site' };
+  const reduit = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const graine = (s) => () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  const initiales = (nom) => { const m = nom.split(/\s+/); return (m[0][0] + m[m.length - 1][0]).toUpperCase(); };
 
-  function graine(s) { return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+  /** Barre empilée par type de site, avec sa légende chiffrée. */
+  function pile(parType) {
+    const tries = TYPES.slice().sort((a, b) => parType[b] - parType[a]).filter((t) => parType[t]);
+    if (!tries.length) return '<p class="small muted">Aucun usage repéré.</p>';
+    return `<div class="stack" role="img" aria-label="${TYPES.map((t) => `${LABELS[t]} ${parType[t]}`).join(', ')}">` +
+      TYPES.filter((t) => parType[t]).map((t) => `<span style="flex:${parType[t]} 1 0;background:${COULEUR[t]}"></span>`).join('') + '</div>' +
+      '<ul class="panneau-legende">' + tries.map((t) => `<li><span class="dot" style="background:${COULEUR[t]}"></span>${LABELS[t]}<span class="num strong">${parType[t]}</span></li>`).join('') + '</ul>';
+  }
 
   function construire(el) {
     const d = JSON.parse(document.getElementById(el.dataset.src).textContent);
     const W = +el.dataset.largeur || 1000, H = +el.dataset.hauteur || 700;
     const cx = W / 2, cy = H / 2;
+    const explorer = 'explorer' in el.dataset;
+    const panneau = document.getElementById('panneau-detail');
     const alea = graine(42);
 
-    // --- Nœuds
+    /* ---------- Données → nœuds et liens ---------- */
     const centres = {};
-    TYPES.forEach((t) => { centres[t] = { x: cx + Math.cos(ANGLES[t]) * W * 0.33, y: cy + Math.sin(ANGLES[t]) * H * 0.3 }; });
+    TYPES.forEach((t) => { centres[t] = { x: cx + Math.cos(ANGLES[t]) * W * 0.34, y: cy + Math.sin(ANGLES[t]) * H * 0.31 }; });
     const parId = new Map();
     const auteurs = d.auteurs.map((a, k) => {
       const ang = -Math.PI / 2 + (k * 2 * Math.PI) / d.auteurs.length + 0.3;
-      const n = { id: 'a' + a.id, genre: 'a', ref: a, usages: 0, images: 0, hx: cx + Math.cos(ang) * W * 0.13, hy: cy + Math.sin(ang) * H * 0.17 };
-      n.x = n.hx; n.y = n.hy; parId.set(n.id, n); return n;
+      const n = { id: 'a' + a.id, genre: 'a', ref: a, usages: 0, images: [], voisins: new Set(),
+        hx: cx + Math.cos(ang) * W * 0.17, hy: cy + Math.sin(ang) * H * 0.2 };
+      n.x = n.hx + (alea() - 0.5) * 20; n.y = n.hy + (alea() - 0.5) * 20;
+      parId.set(n.id, n); return n;
     });
     const images = d.images.map((im) => {
       const a = parId.get('a' + im.auteur_id);
-      const n = { id: 'i' + im.id, genre: 'i', ref: im, auteur: a, deg: 0, x: a.x + (alea() - 0.5) * 40, y: a.y + (alea() - 0.5) * 40 };
-      a.images++; parId.set(n.id, n); return n;
+      const n = { id: 'i' + im.id, genre: 'i', ref: im, auteur: a, deg: 0, sites: [], voisins: new Set([a]), x: a.x + (alea() - 0.5) * 30, y: a.y + (alea() - 0.5) * 30 };
+      a.images.push(n); a.voisins.add(n); parId.set(n.id, n); return n;
     });
     const sites = d.sites.map((s) => {
       const c = centres[s.type];
-      const n = { id: 's' + s.id, genre: 's', ref: s, type: s.type, deg: 0, x: c.x + (alea() - 0.5) * 80, y: c.y + (alea() - 0.5) * 80 };
+      const n = { id: 's' + s.id, genre: 's', ref: s, type: s.type, deg: 0, images: [], voisins: new Set(), x: c.x + (alea() - 0.5) * 140, y: c.y + (alea() - 0.5) * 110 };
       parId.set(n.id, n); return n;
     });
     const liens = d.liens.map((l) => {
       const im = parId.get('i' + l.i), si = parId.get('s' + l.s);
       im.deg++; si.deg++; im.auteur.usages++;
+      im.sites.push(si); si.images.push(im); im.voisins.add(si); si.voisins.add(im);
       return { source: im, target: si, type: si.type, mois: l.m };
     });
     const possede = images.map((im) => ({ source: im.auteur, target: im }));
-    auteurs.forEach((a) => { a.r = 8 + Math.sqrt(a.usages) * 0.9; });
-    images.forEach((i) => { i.r = 3 + Math.sqrt(i.deg) * 1.3; });
-    sites.forEach((s) => { s.r = 2.4 + Math.min(Math.sqrt(s.deg) * 1.6, 10); });
+    auteurs.forEach((a) => { a.r = 9 + Math.sqrt(a.usages) * 0.9; });
+    images.forEach((i) => { i.r = 3.2 + Math.sqrt(i.deg) * 1.3; });
+    sites.forEach((s) => { s.r = 2.6 + Math.min(Math.sqrt(s.deg) * 1.6, 10); });
     const noeuds = [...sites, ...images, ...auteurs];
 
-    // --- Mise en page : grappes par type, auteurs au centre, images autour de leur auteur
+    /* ---------- Forces ---------- */
+    // Les auteurs gardent leurs distances, pour que leurs noms ne se chevauchent pas.
+    const ecartAuteurs = d3.forceCollide(62).strength(0.9);
+    const initEcart = ecartAuteurs.initialize;
+    ecartAuteurs.initialize = (ns, ...r) => initEcart.call(ecartAuteurs, ns.filter((n) => n.genre === 'a'), ...r);
+    const cibleX = (n) => (n.genre === 's' ? centres[n.type].x : n.genre === 'a' ? n.hx : n.auteur.x);
+    const cibleY = (n) => (n.genre === 's' ? centres[n.type].y : n.genre === 'a' ? n.hy : n.auteur.y);
     const sim = d3.forceSimulation(noeuds)
-      .force('possede', d3.forceLink(possede).distance(34).strength(0.9))
-      .force('reprise', d3.forceLink(liens).distance(140).strength(0.004))
-      .force('x', d3.forceX((n) => (n.genre === 's' ? centres[n.type].x : n.genre === 'a' ? n.hx : n.auteur.x)).strength((n) => (n.genre === 's' ? 0.07 : n.genre === 'a' ? 0.6 : 0.05)))
-      .force('y', d3.forceY((n) => (n.genre === 's' ? centres[n.type].y : n.genre === 'a' ? n.hy : n.auteur.y)).strength((n) => (n.genre === 's' ? 0.07 : n.genre === 'a' ? 0.6 : 0.05)))
-      .force('collision', d3.forceCollide((n) => n.r + (n.genre === 's' ? 4 : 2)))
-      .force('charge', d3.forceManyBody().strength((n) => (n.genre === 's' ? -22 : -10)))
+      .force('possede', d3.forceLink(possede).distance(36).strength(0.9))
+      .force('reprise', d3.forceLink(liens).distance(150).strength(0.002))
+      .force('x', d3.forceX(cibleX).strength((n) => (n.genre === 's' ? 0.09 : n.genre === 'a' ? 0.35 : 0.05)))
+      .force('y', d3.forceY(cibleY).strength((n) => (n.genre === 's' ? 0.09 : n.genre === 'a' ? 0.35 : 0.05)))
+      .force('collision', d3.forceCollide((n) => n.r + (n.genre === 's' ? 4 : 2.5)))
+      .force('auteurs', ecartAuteurs)
+      .force('charge', d3.forceManyBody().strength((n) => (n.genre === 's' ? -22 : -12)))
+      .alphaDecay(0.025)
       .stop();
-    for (let i = 0; i < 320; i++) sim.tick();
-    noeuds.forEach((n) => { n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x)); n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y)); });
 
-    // --- Dessin
+    /* ---------- Structure SVG ---------- */
     el.style.aspectRatio = `${W} / ${H}`;
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
       .attr('aria-label', `Réseau : ${auteurs.length} auteurs reliés à leurs ${images.length} images, elles-mêmes reliées aux ${sites.length} sites qui les reprennent, regroupés par type de site.`);
-    const courbe = (l) => {
-      const a = l.source, b = l.target, mx = (a.x + b.x) / 2 + (b.y - a.y) * 0.12, my = (a.y + b.y) / 2 - (b.x - a.x) * 0.12;
-      return `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`;
-    };
-    const gLiens = svg.append('g').selectAll('path').data(liens).join('path').attr('class', 'lien').attr('d', courbe).style('stroke', (l) => COULEUR[l.type]);
-    const gPossede = svg.append('g').selectAll('line').data(possede).join('line').attr('class', 'lien-auteur')
-      .attr('x1', (l) => l.source.x).attr('y1', (l) => l.source.y).attr('x2', (l) => l.target.x).attr('y2', (l) => l.target.y);
-
-    // Flèches et noms des grappes (comme l'image de référence)
-    // Position de chaque nom de grappe : au-delà du bord de la grappe, dans la direction opposée au centre
-    const groupes = TYPES.filter((t) => sites.some((s) => s.type === t)).map((t) => {
-      const membres = sites.filter((s) => s.type === t);
-      const c = { x: d3.mean(membres, (s) => s.x), y: d3.mean(membres, (s) => s.y) };
-      const rayon = d3.max(membres, (s) => Math.hypot(s.x - c.x, s.y - c.y) + s.r);
-      let dx = c.x - cx, dy = c.y - cy;
-      const lg = Math.hypot(dx, dy) || 1; dx /= lg; dy /= lg;
-      const lx = Math.min(W * 0.9, Math.max(W * 0.1, c.x + dx * (rayon + 46)));
-      const ly = Math.min(H * 0.94, Math.max(H * 0.06, c.y + dy * (rayon + 30)));
-      const ex = c.x + dx * (rayon + 6), ey = c.y + dy * (rayon + 6);
-      return { t, lx, ly, sx: ex + (lx - ex) * 0.6, sy: ey + (ly - ey) * 0.6, ex, ey };
-    });
-    svg.append('g').selectAll('path').data(groupes).join('path').attr('class', 'fleche').attr('d', (g) => {
-      const a = Math.atan2(g.ey - g.sy, g.ex - g.sx);
-      return `M${g.sx},${g.sy}L${g.ex},${g.ey}M${g.ex},${g.ey}L${g.ex - 9 * Math.cos(a - 0.45)},${g.ey - 9 * Math.sin(a - 0.45)}M${g.ex},${g.ey}L${g.ex - 9 * Math.cos(a + 0.45)},${g.ey - 9 * Math.sin(a + 0.45)}`;
-    });
-
-    const gNoeuds = svg.append('g').attr('class', 'glow').selectAll('circle').data(noeuds).join('circle')
-      .attr('class', (n) => 'noeud ' + (n.genre === 'a' ? 'noeud-auteur' : n.genre === 'i' ? 'noeud-image' : ''))
-      .attr('cx', (n) => n.x).attr('cy', (n) => n.y).attr('r', (n) => n.r)
+    svg.append('rect').attr('class', 'fond').attr('width', W).attr('height', H);
+    const scene = svg.append('g');
+    const gLiens = scene.append('g').selectAll('path').data(liens).join('path').attr('class', 'lien').style('stroke', (l) => COULEUR[l.type]);
+    const gPossede = scene.append('g').selectAll('line').data(possede).join('line').attr('class', 'lien-auteur');
+    const gFleches = scene.append('g');
+    const gNoeuds = scene.append('g').attr('class', 'glow').selectAll('circle').data(noeuds).join('circle')
+      .attr('class', (n) => 'noeud ' + (n.genre === 'a' ? 'noeud-auteur' : n.genre === 'i' ? 'noeud-image' : 'noeud-site'))
+      .attr('r', (n) => n.r)
       .style('fill', (n) => (n.genre === 's' ? COULEUR[n.type] : null))
       .attr('tabindex', (n) => (n.genre === 'a' ? 0 : null))
       .attr('role', (n) => (n.genre === 'a' ? 'button' : null))
       .attr('aria-label', (n) => (n.genre === 'a' ? `${n.ref.nom}, ${n.usages} usages` : null));
-    const anneau = svg.append('circle').attr('class', 'selection').attr('r', 0).attr('opacity', 0);
+    const anneau = scene.append('circle').attr('class', 'selection').attr('opacity', 0);
+    const gEtImages = scene.append('g').selectAll('text').data(images).join('text').attr('class', 'etq etq-image').text((n) => n.ref.titre);
+    const gEtAuteurs = scene.append('g').selectAll('text').data(auteurs).join('text').attr('class', 'etq etq-auteur').text((n) => n.ref.nom);
+    const groupesTypes = TYPES.filter((t) => sites.some((s) => s.type === t)).map((t) => ({ t }));
+    const gEtGroupes = scene.append('g').selectAll('g').data(groupesTypes).join('g').attr('class', 'etq-groupe');
+    gEtGroupes.append('rect').style('fill', (g) => COULEUR[g.t]);
+    gEtGroupes.append('text').text((g) => LABELS[g.t]);
 
-    const html = d3.select(el);
-    const etiquettes = html.selectAll('span.reseau-label').data(auteurs).join('span').attr('class', 'reseau-label')
-      .style('left', (n) => (n.x / W) * 100 + '%').style('top', (n) => ((n.y + n.r - 10) / H) * 100 + '%').text((n) => n.ref.nom);
-    html.selectAll('span.reseau-groupe').data(groupes).join('span').attr('class', 'reseau-groupe')
-      .style('left', (g) => (g.lx / W) * 100 + '%').style('top', (g) => (g.ly / H) * 100 + '%')
-      .html((g) => `<span class="sq" style="width:14px;height:14px;background:${COULEUR[g.t]}"></span>${LABELS[g.t]}`);
-
-    // --- Info-bulles
-    gNoeuds.on('pointermove', (evt, n) => {
-      if (n.genre === 'a') montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</div><div class="tt-sub">${n.images} images · ${nb(n.usages)} usages</div>`);
-      else if (n.genre === 'i') montrer(evt, `<div class="tt-titre">${esc(n.ref.titre)}</div><div class="tt-sub">${esc(n.auteur.ref.nom)} · ${nb(n.deg)} usages</div><div class="tt-sub">Cliquer pour ouvrir la fiche</div>`);
-      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>`);
-    }).on('pointerleave', cacher);
-    gNoeuds.filter((n) => n.genre === 'i').style('cursor', 'pointer').on('click', (evt, n) => { window.location.href = 'image.php?id=' + n.ref.id; });
-
-    if (!('explorer' in el.dataset)) return;
-
-    // ================= Explorateur : sélection, filtres, période =================
+    /* ---------- Zoom et déplacement ---------- */
+    let k = 1;
     const etat = { types: new Set(TYPES), mois: null, selection: null, voir: { a: true, i: true, s: true, noms: true } };
-    const moisListe = Array.from(new Set(liens.map((l) => l.mois))).sort();
+    const tailles = () => {
+      // Les textes gardent la même taille à l'écran quel que soit le zoom.
+      gEtAuteurs.style('font-size', 13 / k + 'px').style('stroke-width', 4 / k + 'px');
+      gEtImages.style('font-size', 11 / k + 'px').style('stroke-width', 3 / k + 'px')
+        .attr('display', (n) => (k >= 2.2 || etat.selection === n ? null : 'none'));
+      gEtGroupes.select('text').style('font-size', 17 / Math.sqrt(k) + 'px');
+      placerGroupes();
+      placerEtiquettes();
+      placerAnneau();
+    };
+    let mouvement = null;
+    const enMouvement = () => { el.classList.add('en-mouvement'); clearTimeout(mouvement); mouvement = setTimeout(() => el.classList.remove('en-mouvement'), 180); };
+    const zoom = d3.zoom().scaleExtent([0.7, 8]).translateExtent([[-W * 0.4, -H * 0.4], [W * 1.4, H * 1.4]])
+      .filter((e) => (e.type === 'wheel' ? explorer || e.ctrlKey || e.metaKey : !e.button))
+      .on('start', () => el.classList.add('deplacement'))
+      .on('zoom', (e) => { scene.attr('transform', e.transform); enMouvement(); if (e.transform.k !== k) { k = e.transform.k; tailles(); } })
+      .on('end', () => el.classList.remove('deplacement'));
+    svg.call(zoom).on('dblclick.zoom', null);
+    const zoomSur = (liste) => {
+      if (!liste.length) return;
+      const x0 = d3.min(liste, (n) => n.x - n.r), x1 = d3.max(liste, (n) => n.x + n.r);
+      const y0 = d3.min(liste, (n) => n.y - n.r), y1 = d3.max(liste, (n) => n.y + n.r);
+      const s = Math.max(1, Math.min(3.5, 0.8 / Math.max((x1 - x0) / W, (y1 - y0) / H)));
+      const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+      svg.transition().duration(reduit ? 0 : 750).call(zoom.transform, t);
+    };
 
+    const controles = document.createElement('div');
+    controles.className = 'reseau-controles';
+    controles.innerHTML = '<button type="button" class="icon-btn" data-z="plus" aria-label="Zoomer">+</button>' +
+      '<button type="button" class="icon-btn" data-z="moins" aria-label="Dézoomer">−</button>' +
+      '<button type="button" class="icon-btn" data-z="reset" aria-label="Recentrer le réseau">⤢</button>';
+    el.appendChild(controles);
+    controles.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const tr = svg.transition().duration(reduit ? 0 : 350);
+      if (b.dataset.z === 'plus') zoom.scaleBy(tr, 1.5);
+      else if (b.dataset.z === 'moins') zoom.scaleBy(tr, 1 / 1.5);
+      else zoom.transform(tr, d3.zoomIdentity);
+    });
+
+    /* ---------- Dessin ---------- */
+    const courbe = (l) => {
+      const a = l.source, b = l.target, mx = (a.x + b.x) / 2 + (b.y - a.y) * 0.12, my = (a.y + b.y) / 2 - (b.x - a.x) * 0.12;
+      return `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`;
+    };
+    function placerEtiquettes() {
+      gEtAuteurs.attr('x', (n) => n.x).attr('y', (n) => n.y + n.r + 15 / k);
+      gEtImages.attr('x', (n) => n.x).attr('y', (n) => n.y - n.r - 5 / k);
+    }
+    function placerAnneau() {
+      const sel = etat.selection;
+      anneau.attr('opacity', sel ? 1 : 0);
+      if (sel) anneau.attr('cx', sel.x).attr('cy', sel.y).attr('r', sel.r + 7 / Math.sqrt(k));
+    }
+    function placerGroupes() {
+      gEtGroupes.each(function (grp) {
+        const membres = sites.filter((s) => s.type === grp.t);
+        const c = { x: d3.mean(membres, (s) => s.x), y: d3.mean(membres, (s) => s.y) };
+        const rayon = d3.max(membres, (s) => Math.hypot(s.x - c.x, s.y - c.y) + s.r);
+        let dx = c.x - cx, dy = c.y - cy; const lg = Math.hypot(dx, dy) || 1; dx /= lg; dy /= lg;
+        const g = d3.select(this), txt = g.select('text');
+        const fs = 17 / Math.sqrt(k), carre = fs * 0.75, larg = (txt.node().getComputedTextLength() || 120) + carre + 8;
+        const minX = larg / 2 + 8, maxX = W - larg / 2 - 64;
+        let lx = c.x + dx * (rayon + 40), ly = c.y + dy * (rayon + 26);
+        if (lx < minX || lx > maxX) {
+          // Pas la place sur le côté : le nom passe au-dessus ou en dessous de la grappe
+          lx = Math.max(minX, Math.min(maxX, c.x));
+          ly = dy < 0.25 ? c.y - rayon - 16 : c.y + rayon + fs + 10;
+        }
+        ly = Math.max(fs + 6, Math.min(H - 10, ly));
+        g.select('rect').attr('x', lx - larg / 2).attr('y', ly - carre + 1).attr('width', carre).attr('height', carre);
+        txt.attr('x', lx - larg / 2 + carre + 8).attr('y', ly + 1);
+        let ux = lx - c.x, uy = ly - fs / 3 - c.y; const lu = Math.hypot(ux, uy) || 1; ux /= lu; uy /= lu;
+        grp.fleche = { x: c.x + ux * (rayon + 6), y: c.y + uy * (rayon + 6), lx, ly: ly - fs / 3 };
+      });
+      gFleches.selectAll('path').data(groupesTypes).join('path').attr('class', 'fleche').attr('d', (grp) => {
+        const f = grp.fleche; const sx = f.x + (f.lx - f.x) * 0.55, sy = f.y + (f.ly - f.y) * 0.55;
+        const a = Math.atan2(f.y - sy, f.x - sx);
+        return `M${sx},${sy}L${f.x},${f.y}M${f.x},${f.y}L${f.x - 9 * Math.cos(a - 0.45)},${f.y - 9 * Math.sin(a - 0.45)}M${f.x},${f.y}L${f.x - 9 * Math.cos(a + 0.45)},${f.y - 9 * Math.sin(a + 0.45)}`;
+      });
+    }
+    function dessiner() {
+      noeuds.forEach((n) => { n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x)); n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y)); });
+      gLiens.attr('d', courbe);
+      gPossede.attr('x1', (l) => l.source.x).attr('y1', (l) => l.source.y).attr('x2', (l) => l.target.x).attr('y2', (l) => l.target.y);
+      gNoeuds.attr('cx', (n) => n.x).attr('cy', (n) => n.y);
+      placerEtiquettes();
+      placerGroupes();
+      placerAnneau();
+    }
+
+    /* ---------- Survol : le point et ses voisins ressortent ---------- */
+    function voisinage(n) {
+      const set = new Set([n, ...n.voisins]);
+      if (n.genre === 'a') n.images.forEach((i) => i.sites.forEach((s) => set.add(s)));
+      return set;
+    }
+    const lienDans = (v) => (l) => v.has(l.source) && v.has(l.target);
+    gNoeuds.on('pointerenter', (evt, n) => {
+      const v = voisinage(n);
+      el.classList.add('survol');
+      gNoeuds.classed('actif', (m) => v.has(m));
+      gLiens.classed('actif', lienDans(v));
+      gPossede.classed('actif', lienDans(v));
+      gEtAuteurs.classed('actif', (m) => v.has(m));
+    }).on('pointermove', (evt, n) => {
+      if (n.genre === 'a') montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</div><div class="tt-sub">${n.images.length} images · ${nb(n.usages)} usages</div>`);
+      else if (n.genre === 'i') montrer(evt, `<div class="tt-titre">${esc(n.ref.titre)}</div><div class="tt-sub">${esc(n.auteur.ref.nom)} · ${nb(n.deg)} usages</div>`);
+      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>`);
+    }).on('pointerleave', () => {
+      cacher();
+      el.classList.remove('survol');
+      gNoeuds.classed('actif', false); gLiens.classed('actif', false); gPossede.classed('actif', false); gEtAuteurs.classed('actif', false);
+    });
+
+    /* ---------- Déplacer un point à la souris ---------- */
+    gNoeuds.call(d3.drag().clickDistance(4)
+      .on('start', (e, n) => { if (!e.active) sim.alphaTarget(0.2).restart(); n.fx = n.x; n.fy = n.y; cacher(); })
+      .on('drag', (e, n) => { n.fx = e.x; n.fy = e.y; })
+      .on('end', (e, n) => { if (!e.active) sim.alphaTarget(0); n.fx = null; n.fy = null; }));
+
+    /* ---------- Panneau latéral ---------- */
+    const vignette = (i, sous) => `<li><button type="button" class="panneau-item" data-sel="${i.id}"><span class="ph ${esc(i.ref.visuel)}" style="width:56px;height:38px;flex:none;border-radius:8px"></span><span class="panneau-item-texte"><span class="small strong">${esc(i.ref.titre)}</span><span class="xs faint">${sous}</span></span></button></li>`;
+    function rendrePanneau(n) {
+      if (!panneau) return;
+      if (!n) {
+        panneau.innerHTML = '<p class="eyebrow">Détail</p><p class="small muted">Cliquez sur un auteur, une image ou un site du réseau pour afficher son détail ici.</p>';
+        return;
+      }
+      const parType = Object.fromEntries(TYPES.map((t) => [t, 0]));
+      let html = '';
+      if (n.genre === 'a') {
+        const sitesA = new Set();
+        n.images.forEach((i) => i.sites.forEach((s) => { parType[s.type]++; sitesA.add(s); }));
+        html = `<p class="eyebrow">Auteur sélectionné</p>
+          <div class="panneau-entete"><span class="avatar" aria-hidden="true">${initiales(n.ref.nom)}</span><div><h2 class="t-4 strong">${esc(n.ref.nom)}</h2><p class="xs muted">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</p></div></div>
+          <dl class="panneau-chiffres"><div><dt>Images</dt><dd>${n.images.length}</dd></div><div><dt>Usages</dt><dd>${nb(n.usages)}</dd></div><div><dt>Sites</dt><dd>${sitesA.size}</dd></div></dl>
+          <p class="xs faint">Usages par type de site</p>${pile(parType)}
+          <p class="xs faint">Ses images, de la plus reprise à la moins reprise</p>
+          <ul class="panneau-liste">${n.images.slice().sort((x, y) => y.deg - x.deg).map((i) => vignette(i, `${i.deg} usage${i.deg > 1 ? 's' : ''}`)).join('')}</ul>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer le réseau sur cet auteur</button>`;
+      } else if (n.genre === 'i') {
+        const pays = {};
+        n.sites.forEach((s) => { parType[s.type]++; pays[s.ref.pays] = (pays[s.ref.pays] || 0) + 1; });
+        const paysTxt = Object.entries(pays).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, c]) => `${esc(p)} ${c}`).join(' · ');
+        html = `<p class="eyebrow">Image sélectionnée</p>
+          <div class="ph ${esc(n.ref.visuel)}" style="aspect-ratio:3/2" role="img" aria-label="${esc(n.ref.titre)}"><span class="ph-label">Photo d'exemple</span></div>
+          <h2 class="t-4 strong">${esc(n.ref.titre)}</h2>
+          <p class="small muted">par <button type="button" class="lien-bouton" data-sel="${n.auteur.id}">${esc(n.auteur.ref.nom)}</button> · ${nb(n.deg)} usages</p>
+          <p class="xs faint">Usages par type de site</p>${pile(parType)}
+          ${paysTxt ? `<p class="xs faint">Pays des sites : ${paysTxt}</p>` : ''}
+          <div class="panneau-actions"><a class="btn btn-sm" href="image.php?id=${n.ref.id}">Ouvrir la fiche</a><button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer</button></div>`;
+      } else {
+        html = `<p class="eyebrow">Site sélectionné</p>
+          <p class="tag"><span class="dot" style="background:${COULEUR[n.type]}"></span>${LABELS[n.type]} · ${esc(n.ref.pays)}</p>
+          <h2 class="t-4 strong">${esc(n.ref.nom)}</h2>
+          <p class="small muted">Reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</p>
+          <ul class="panneau-liste">${n.images.map((i) => vignette(i, esc(i.auteur.ref.nom))).join('')}</ul>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer le réseau sur ce site</button>`;
+      }
+      panneau.innerHTML = html;
+      // Sur petit écran, le panneau est sous le graphe : on le ramène à l'écran
+      const r = panneau.getBoundingClientRect();
+      if (r.top > window.innerHeight - 80) panneau.scrollIntoView({ behavior: reduit ? 'auto' : 'smooth', block: 'start' });
+    }
+    if (panneau) {
+      panneau.addEventListener('click', (e) => {
+        const cible = e.target.closest('[data-sel], [data-action]');
+        if (!cible) return;
+        if (cible.dataset.sel) { const n = parId.get(cible.dataset.sel); if (n) { selectionner(n); zoomSur([...voisinage(n)]); } }
+        else if (cible.dataset.action === 'centrer' && etat.selection) zoomSur([...voisinage(etat.selection)]);
+      });
+    }
+
+    /* ---------- Sélection et filtres ---------- */
     function appliquer() {
       const actif = (l) => etat.types.has(l.type) && (!etat.mois || l.mois <= etat.mois);
       const sel = etat.selection;
-      const lie = new Set();
-      if (sel) {
-        lie.add(sel);
-        images.filter((i) => i.auteur === sel).forEach((i) => lie.add(i));
-        liens.filter((l) => l.source.auteur === sel && actif(l)).forEach((l) => lie.add(l.target));
-      }
+      const lie = sel ? voisinage(sel) : null;
       const visibleSite = new Set(liens.filter(actif).map((l) => l.target));
-      gLiens.attr('display', (l) => (actif(l) && etat.voir.s && etat.voir.i ? null : 'none'))
-        .classed('estompe', (l) => sel && l.source.auteur !== sel);
-      gPossede.attr('display', etat.voir.a && etat.voir.i ? null : 'none').classed('estompe', (l) => sel && l.source !== sel);
+      gLiens.attr('display', (l) => (actif(l) && etat.voir.s && etat.voir.i ? null : 'none')).classed('estompe', (l) => sel && !lienDans(lie)(l));
+      gPossede.attr('display', etat.voir.a && etat.voir.i ? null : 'none').classed('estompe', (l) => sel && !lienDans(lie)(l));
       gNoeuds.attr('display', (n) => {
         if (n.genre === 'a') return etat.voir.a ? null : 'none';
         if (n.genre === 'i') return etat.voir.i ? null : 'none';
         return etat.voir.s && visibleSite.has(n) ? null : 'none';
       }).classed('estompe', (n) => sel && !lie.has(n));
-      etiquettes.style('display', etat.voir.noms && etat.voir.a ? null : 'none').style('opacity', (n) => (sel && n !== sel ? 0.35 : 1));
-      if (sel) anneau.attr('cx', sel.x).attr('cy', sel.y).attr('r', sel.r + 7).attr('opacity', 1); else anneau.attr('opacity', 0);
+      gEtAuteurs.attr('display', etat.voir.noms && etat.voir.a ? null : 'none').classed('estompe', (n) => sel && !lie.has(n));
+      gEtImages.attr('display', (n) => (k >= 2.2 || sel === n ? null : 'none'));
+      placerAnneau();
+    }
+    function selectionner(n) {
+      etat.selection = n;
+      appliquer();
+      rendrePanneau(n);
     }
 
-    function selectionner(a) {
-      etat.selection = a;
-      appliquer();
-      const p = document.getElementById('panneau-auteur');
-      if (!p) return;
-      p.hidden = !a;
-      document.getElementById('panneau-vide').hidden = !!a;
-      if (!a) return;
-      const parType = {};
-      TYPES.forEach((t) => { parType[t] = 0; });
-      const sitesA = new Set();
-      liens.filter((l) => l.source.auteur === a).forEach((l) => { parType[l.type]++; sitesA.add(l.target); });
-      p.querySelector('[data-champ=initiales]').textContent = a.ref.nom.split(/\s+/).map((m, i, t) => (i === 0 || i === t.length - 1 ? m[0] : '')).join('').toUpperCase();
-      p.querySelector('[data-champ=nom]').textContent = a.ref.nom;
-      p.querySelector('[data-champ=meta]').textContent = `${a.ref.metier} · ${a.ref.ville}`;
-      p.querySelector('[data-champ=images]').textContent = nb(a.images);
-      p.querySelector('[data-champ=usages]').textContent = nb(a.usages);
-      p.querySelector('[data-champ=sites]').textContent = nb(sitesA.size);
-      const pile = p.querySelector('[data-champ=pile]');
-      pile.innerHTML = TYPES.filter((t) => parType[t]).map((t) => `<span style="flex:${parType[t]} 1 0;background:${COULEUR[t]}"></span>`).join('');
-      pile.setAttribute('aria-label', TYPES.map((t) => `${LABELS[t]} ${parType[t]}`).join(', '));
-      p.querySelector('[data-champ=detail]').innerHTML = TYPES.slice().sort((x, y) => parType[y] - parType[x]).map((t) => `<span>${LABELS[t]} ${parType[t]}</span>`).join('');
-      const top = images.filter((i) => i.auteur === a).sort((x, y) => y.deg - x.deg)[0];
-      const lien = p.querySelector('[data-champ=lien]');
-      if (top) { lien.href = 'image.php?id=' + top.ref.id; lien.textContent = `Voir « ${top.ref.titre} »`; }
-    }
+    gNoeuds.on('click', (evt, n) => {
+      cacher();
+      if (!explorer) { window.location.href = `explorer.php?${PARAM[n.genre]}=${n.ref.id}`; return; }
+      selectionner(etat.selection === n ? null : n);
+    }).on('keydown', (evt, n) => {
+      if (evt.key === 'Enter' || evt.key === ' ') {
+        evt.preventDefault();
+        if (!explorer) window.location.href = `explorer.php?auteur=${n.ref.id}`;
+        else selectionner(n);
+      }
+    });
+    // Clic sur le fond : on désélectionne
+    svg.select('.fond').on('click', () => { if (explorer && etat.selection) selectionner(null); });
 
-    gNoeuds.filter((n) => n.genre === 'a').style('cursor', 'pointer')
-      .on('click', (evt, n) => selectionner(etat.selection === n ? null : n))
-      .on('keydown', (evt, n) => { if (evt.key === 'Enter' || evt.key === ' ') { evt.preventDefault(); selectionner(etat.selection === n ? null : n); } });
-
-    document.querySelectorAll('[data-filtre-type]').forEach((b) => b.addEventListener('click', () => {
-      const t = b.dataset.filtreType;
-      const on = b.getAttribute('aria-pressed') !== 'true';
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      on ? etat.types.add(t) : etat.types.delete(t);
-      appliquer();
-    }));
-    document.querySelectorAll('[data-voir]').forEach((c) => c.addEventListener('change', () => { etat.voir[c.dataset.voir] = c.checked; appliquer(); }));
-
-    const curseur = document.getElementById('periode');
-    const lblPeriode = document.getElementById('periode-valeur');
-    if (curseur && moisListe.length) {
-      curseur.max = String(moisListe.length - 1);
-      curseur.value = curseur.max;
-      const maj = () => {
-        const m = moisListe[+curseur.value];
-        etat.mois = +curseur.value === moisListe.length - 1 ? null : m;
-        const [an, mm] = m.split('-');
-        lblPeriode.textContent = `jusqu’à ${MOIS[+mm - 1]} ${an}`;
+    if (explorer) {
+      document.querySelectorAll('[data-filtre-type]').forEach((b) => b.addEventListener('click', () => {
+        const t = b.dataset.filtreType;
+        const on = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        on ? etat.types.add(t) : etat.types.delete(t);
         appliquer();
-      };
-      curseur.addEventListener('input', maj);
-      document.getElementById('periode-debut').textContent = (([an, mm]) => `${MOIS[+mm - 1]} ${an}`)(moisListe[0].split('-'));
-      maj();
+      }));
+      document.querySelectorAll('[data-voir]').forEach((c) => c.addEventListener('change', () => { etat.voir[c.dataset.voir] = c.checked; appliquer(); }));
+      const moisListe = Array.from(new Set(liens.map((l) => l.mois))).sort();
+      const curseur = document.getElementById('periode');
+      const etqPeriode = document.getElementById('periode-valeur');
+      if (curseur && moisListe.length) {
+        curseur.max = String(moisListe.length - 1);
+        curseur.value = curseur.max;
+        const fmt = (m) => { const [an, mm] = m.split('-'); return `${MOIS[+mm - 1]} ${an}`; };
+        const maj = () => {
+          const m = moisListe[+curseur.value];
+          etat.mois = +curseur.value === moisListe.length - 1 ? null : m;
+          etqPeriode.textContent = `jusqu’à ${fmt(m)}`;
+          appliquer();
+        };
+        curseur.addEventListener('input', maj);
+        document.getElementById('periode-debut').textContent = fmt(moisListe[0]);
+        maj();
+      }
+      const champ = document.getElementById('trouver');
+      if (champ) {
+        let attente = null;
+        champ.addEventListener('input', () => {
+          clearTimeout(attente);
+          attente = setTimeout(() => {
+            const t = champ.value.trim().toLowerCase();
+            if (t.length < 2) return;
+            const n = auteurs.find((a) => a.ref.nom.toLowerCase().includes(t)) || images.find((i) => i.ref.titre.toLowerCase().includes(t))
+              || sites.find((s) => s.ref.nom.toLowerCase().includes(t));
+            if (!n) return;
+            selectionner(n);
+            zoomSur([...voisinage(n)]);
+          }, 250);
+        });
+      }
     }
 
-    const champ = document.getElementById('trouver');
-    if (champ) {
-      champ.addEventListener('input', () => {
-        const t = champ.value.trim().toLowerCase();
-        if (t.length < 2) return;
-        const a = auteurs.find((n) => n.ref.nom.toLowerCase().includes(t)) || images.find((n) => n.ref.titre.toLowerCase().includes(t))?.auteur;
-        if (a) selectionner(a);
-      });
+    /* ---------- Lancement ---------- */
+    tailles();
+    let initial = null;
+    if (explorer) {
+      const q = new URLSearchParams(window.location.search);
+      for (const [g, p] of Object.entries(PARAM)) if (q.get(p)) initial = parId.get(g + q.get(p));
+      if (!initial && el.dataset.selection) initial = parId.get(el.dataset.selection);
+      selectionner(initial || null);
     }
-
-    const initial = new URLSearchParams(window.location.search).get('auteur') || el.dataset.selection;
-    selectionner(parId.get('a' + initial) || null);
+    // Arrivée depuis un lien (?auteur=, ?image=, ?site=) : on zoome une seule fois, à la fin de la mise en place
+    let dejaZoome = false;
+    const fin = () => {
+      if (dejaZoome) return;
+      dejaZoome = true;
+      if (initial && new URLSearchParams(window.location.search).toString()) zoomSur([...voisinage(initial)]);
+    };
+    if (reduit) {
+      for (let i = 0; i < 320; i++) sim.tick();
+      dessiner();
+      fin();
+    } else {
+      sim.on('tick', () => { enMouvement(); dessiner(); if (sim.alpha() < 0.12) fin(); }).on('end', fin).restart();
+    }
   }
 
   document.querySelectorAll('[data-reseau]').forEach(construire);

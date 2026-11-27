@@ -166,19 +166,55 @@ a.nav-on { color: var(--fg); background: var(--surface-2); box-shadow: inset 0 -
 .chart-empty { padding: 32px; text-align: center; color: var(--fg-3); }
 
 /* Réseau */
-.reseau { position: relative; width: 100%; }
-.reseau svg { display: block; width: 100%; height: auto; }
-.reseau .lien { fill: none; stroke-width: .8; opacity: .22; }
-.reseau .lien-auteur { fill: none; stroke: var(--fg-3); stroke-width: 1; opacity: .6; }
-.reseau .noeud { stroke: var(--surface); stroke-width: 1.5; cursor: pointer; }
+.reseau { position: relative; width: 100%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.reseau.deplacement { cursor: grabbing; }
+.reseau svg { display: block; width: 100%; height: 100%; }
+.reseau .fond { fill: transparent; }
+.reseau .lien { fill: none; stroke-width: .8; opacity: .22; transition: opacity .2s; }
+.reseau .lien-auteur { fill: none; stroke: var(--fg-3); stroke-width: 1; opacity: .6; transition: opacity .2s; }
+.reseau .noeud { stroke: var(--surface); stroke-width: 1.5; cursor: pointer; transition: opacity .2s; }
 .reseau .noeud:focus-visible { outline: none; stroke: var(--fg); stroke-width: 3; }
 .reseau .noeud-auteur { fill: var(--accent); stroke-width: 2; }
 .reseau .noeud-image { fill: var(--fg-2); }
 .reseau .estompe { opacity: .12; }
-.reseau .selection { fill: none; stroke: var(--fg); stroke-width: 2.5; stroke-dasharray: 4 3; pointer-events: none; }
-.reseau .fleche { fill: none; stroke: var(--fg-3); stroke-width: 1.5; }
-.reseau-label { position: absolute; transform: translate(-50%, 14px); white-space: nowrap; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--fg); font-size: 12.5px; font-weight: 600; pointer-events: none; }
-.reseau-groupe { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 2px 10px; border-radius: 999px; background: rgba(15, 16, 24, .85); font-family: var(--f-display); font-weight: 600; font-size: clamp(13px, 1.4vw, 17px); pointer-events: none; }
+.reseau .selection { fill: none; stroke: var(--fg); stroke-width: 2.5; stroke-dasharray: 4 3; pointer-events: none; vector-effect: non-scaling-stroke; }
+.reseau .fleche { fill: none; stroke: var(--fg-3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.reseau .etq { paint-order: stroke; stroke: var(--surface); stroke-linejoin: round; text-anchor: middle; pointer-events: none; font-family: var(--f-body); transition: opacity .2s; }
+.reseau .etq-auteur { fill: var(--fg); font-weight: 600; }
+.reseau .etq-image { fill: var(--fg-2); }
+.reseau .etq-groupe { pointer-events: none; }
+.reseau .etq-groupe text { font-family: var(--f-display); font-weight: 600; fill: var(--fg); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+/* Survol : le point et ses voisins ressortent */
+.reseau.survol .noeud:not(.actif) { opacity: .14; }
+.reseau.survol .noeud.actif { opacity: 1; }
+.reseau.survol .lien { opacity: .03; }
+.reseau.survol .lien.actif { opacity: .9; stroke-width: 1.3; }
+.reseau.survol .lien-auteur:not(.actif) { opacity: .08; }
+.reseau.survol .lien-auteur.actif { opacity: 1; }
+.reseau.survol .etq-auteur:not(.actif) { opacity: .25; }
+.reseau.survol .etq-auteur.actif { opacity: 1; }
+/* Pendant un zoom ou un déplacement, on coupe le halo pour garder de la fluidité */
+.reseau.en-mouvement .glow { filter: none; }
+.reseau-controles { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: rgba(23, 24, 39, .9); color: var(--fg); font: 500 20px/1 var(--f-body); cursor: pointer; }
+.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Panneau de détail de l'explorateur */
+.panneau { display: flex; flex-direction: column; gap: 12px; }
+.panneau-entete { display: flex; align-items: center; gap: 12px; }
+.panneau-chiffres { display: flex; gap: 24px; margin: 0; }
+.panneau-chiffres dt { font-size: 12.5px; color: var(--fg-3); }
+.panneau-chiffres dd { margin: 0; font-weight: 600; font-size: 18px; font-variant-numeric: tabular-nums; }
+.panneau-legende { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg-2); }
+.panneau-legende li { display: flex; align-items: center; gap: 8px; }
+.panneau-legende .num { margin-left: auto; color: var(--fg); }
+.panneau-liste { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+.panneau-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); text-align: left; font: inherit; cursor: pointer; }
+.panneau-item:hover { border-color: var(--accent); }
+.panneau-item-texte { display: flex; flex-direction: column; min-width: 0; }
+.panneau-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 1100px) { .explorer-aside { position: sticky; top: 88px; } }
+.lien-bouton { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* Info-bulle */
 .tooltip { position: fixed; z-index: 50; pointer-events: none; max-width: 260px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); color: var(--fg); font-size: 13px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
