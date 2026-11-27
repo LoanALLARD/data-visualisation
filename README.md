@@ -29,6 +29,38 @@ Ce dépôt rassemble la recherche et le design de l'interface web. Le cœur du p
 - **Image 1, « Big Data Visualisation »** : des lignes courbes convergent vers une matrice de points colorés sur fond bleu nuit, puis repartent en éventail. Image Adobe Stock filigranée : **à utiliser uniquement comme inspiration**.
 - **Image 2, graphe de communautés** : réseau de comptes de la communauté data-viz, en bulles de tailles variables regroupées en communautés colorées et annotées par de grandes flèches.
 
+## Prototype du site
+
+Les 5 écrans du parcours visiteur sont implémentés : accueil, explorer le réseau, observatoire des usages, recherche et fiche image.
+
+**Stack** : PHP 8 sans framework, SQLite, JavaScript avec [D3.js](https://d3js.org) 7.9 (chargé depuis jsDelivr), CSS du thème Constellation. Pas d'étape de compilation.
+
+**Lancer le site** (PHP 8 avec l'extension `pdo_sqlite`) :
+
+```bash
+php data/seed.php
+```
+
+```bash
+php -S localhost:8000 -t public
+```
+
+Puis ouvrir http://localhost:8000. La première commande crée `data/robinia.sqlite` avec des données d'exemple reproductibles : 10 auteurs, 44 images, 95 sites, environ 800 usages.
+
+**Organisation**
+
+| Dossier | Contenu |
+|---|---|
+| `public/` | Les pages (`index.php`, `explorer.php`, `observatoire.php`, `recherche.php`, `image.php`) et les fichiers statiques |
+| `public/assets/css/robinia.css` | Thème Constellation et composants |
+| `public/assets/js/viz.js` | Graphiques D3 : aire empilée, carte en tuiles, histogramme, frise, mini-graphiques |
+| `public/assets/js/reseau.js` | Réseau auteurs → images → sites (D3-force), filtres et sélection de l'explorateur |
+| `src/bootstrap.php` | Connexion à la base, référentiels (types de site, pays, statuts), en-tête et pied de page |
+| `src/donnees.php` | Requêtes SQL utilisées par les pages |
+| `data/` | Schéma SQL et script de données d'exemple |
+
+Chaque page interroge la base en PHP et transmet ses données au JavaScript dans un bloc `<script type="application/json">`. Les visualisations sont calculées à partir de ces données réelles de la base, pas recopiées des maquettes.
+
 ## Design
 
 Les maquettes sont sur un canevas en ligne : [RobinIA — écrans et thèmes](https://claude.ai/artifact/1VtTMrgpb63WxxqvUzqhME) (partagé à toute personne disposant du lien).
