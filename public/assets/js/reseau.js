@@ -124,7 +124,7 @@
     const enMouvement = () => { el.classList.add('en-mouvement'); clearTimeout(mouvement); mouvement = setTimeout(() => el.classList.remove('en-mouvement'), 180); };
     const zoom = d3.zoom().scaleExtent([0.7, 8]).translateExtent([[-W * 0.4, -H * 0.4], [W * 1.4, H * 1.4]])
       .filter((e) => (e.type === 'wheel' ? explorer || e.ctrlKey || e.metaKey : !e.button))
-      .on('start', () => el.classList.add('deplacement'))
+      .on('start', () => { el.classList.add('deplacement'); cacher(); })
       .on('zoom', (e) => { scene.attr('transform', e.transform); enMouvement(); if (e.transform.k !== k) { k = e.transform.k; tailles(); } })
       .on('end', () => el.classList.remove('deplacement'));
     svg.call(zoom).on('dblclick.zoom', null);
@@ -135,6 +135,13 @@
       const s = Math.max(1, Math.min(3.5, 0.8 / Math.max((x1 - x0) / W, (y1 - y0) / H)));
       const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
       svg.transition().duration(reduit ? 0 : 750).call(zoom.transform, t);
+    };
+    // Amène un point au centre du graphe, avec un léger zoom (sans dézoomer si l'on est déjà plus près)
+    const centrerSur = (n) => {
+      if (!n) return;
+      const s = Math.min(8, Math.max(k, 2));
+      const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-n.x, -n.y);
+      svg.transition().duration(reduit ? 0 : 650).ease(d3.easeCubicInOut).call(zoom.transform, t);
     };
 
     const controles = document.createElement('div');
@@ -209,22 +216,55 @@
       return set;
     }
     const lienDans = (v) => (l) => v.has(l.source) && v.has(l.target);
-    gNoeuds.on('pointerenter', (evt, n) => {
+    // Survol simple : infobulle seulement. Maj + survol : le point et ses liens ressortent.
+    // (Mettre en avant à chaque survol redessinait des centaines d'éléments à chaque mouvement.)
+    let survole = null, apercu = null;
+    function montrerVoisins(n) {
+      if (apercu === n) return;
+      apercu = n;
       const v = voisinage(n);
       el.classList.add('survol');
       gNoeuds.classed('actif', (m) => v.has(m));
       gLiens.classed('actif', lienDans(v));
       gPossede.classed('actif', lienDans(v));
       gEtAuteurs.classed('actif', (m) => v.has(m));
-    }).on('pointermove', (evt, n) => {
-      if (n.genre === 'a') montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</div><div class="tt-sub">${n.images.length} images · ${nb(n.usages)} usages</div>`);
-      else if (n.genre === 'i') montrer(evt, `<div class="tt-titre">${esc(n.ref.titre)}</div><div class="tt-sub">${esc(n.auteur.ref.nom)} · ${nb(n.deg)} usages</div>`);
-      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>`);
-    }).on('pointerleave', () => {
-      cacher();
+    }
+    function effacerVoisins() {
+      if (!apercu) return;
+      apercu = null;
       el.classList.remove('survol');
       gNoeuds.classed('actif', false); gLiens.classed('actif', false); gPossede.classed('actif', false); gEtAuteurs.classed('actif', false);
+    }
+    const infobulle = (evt, n) => {
+      const astuce = '<div class="tt-sub tt-astuce">Maj : voir ses liens · clic : sélectionner</div>';
+      if (n.genre === 'a') montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</div><div class="tt-sub">${n.images.length} images · ${nb(n.usages)} usages</div>${astuce}`);
+      else if (n.genre === 'i') montrer(evt, `<div class="tt-titre">${esc(n.ref.titre)}</div><div class="tt-sub">${esc(n.auteur.ref.nom)} · ${nb(n.deg)} usages</div>${astuce}`);
+      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>${astuce}`);
+    };
+    gNoeuds.on('pointerenter', (evt, n) => { survole = n; if (evt.shiftKey) montrerVoisins(n); })
+      .on('pointermove', (evt, n) => { survole = n; infobulle(evt, n); if (evt.shiftKey) montrerVoisins(n); else effacerVoisins(); })
+      .on('pointerleave', () => { survole = null; cacher(); effacerVoisins(); });
+
+    // Dernière position du pointeur sur le graphe. Pendant l'animation ou après un zoom, un point peut
+    // venir se placer sous une souris immobile sans que le navigateur ne signale d'entrée : on retrouve
+    // alors le point réellement sous le pointeur au moment où Maj est enfoncée.
+    let pointeur = null;
+    el.addEventListener('pointermove', (e) => { pointeur = { x: e.clientX, y: e.clientY }; }, { passive: true });
+    el.addEventListener('pointerleave', () => { pointeur = null; survole = null; });
+    function noeudSousPointeur() {
+      if (!pointeur) return null;
+      const cible = document.elementFromPoint(pointeur.x, pointeur.y);
+      return cible && cible.classList && cible.classList.contains('noeud') ? d3.select(cible).datum() : null;
+    }
+    const estMaj = (e) => e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.keyCode === 16;
+    const dansUnChamp = (e) => e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable]');
+    window.addEventListener('keydown', (e) => {
+      if (!estMaj(e) || e.repeat || dansUnChamp(e)) return;
+      const n = noeudSousPointeur() || (pointeur ? survole : null);
+      if (n) { survole = n; montrerVoisins(n); }
     });
+    window.addEventListener('keyup', (e) => { if (estMaj(e) || !e.shiftKey) effacerVoisins(); });
+    window.addEventListener('blur', effacerVoisins);
 
     /* ---------- Déplacer un point à la souris ---------- */
     gNoeuds.call(d3.drag().clickDistance(4)
@@ -251,7 +291,7 @@
           <p class="xs faint">Usages par type de site</p>${pile(parType)}
           <p class="xs faint">Ses images, de la plus reprise à la moins reprise</p>
           <ul class="panneau-liste">${n.images.slice().sort((x, y) => y.deg - x.deg).map((i) => vignette(i, `${i.deg} usage${i.deg > 1 ? 's' : ''}`)).join('')}</ul>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer le réseau sur cet auteur</button>`;
+          <button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button>`;
       } else if (n.genre === 'i') {
         const pays = {};
         n.sites.forEach((s) => { parType[s.type]++; pays[s.ref.pays] = (pays[s.ref.pays] || 0) + 1; });
@@ -262,26 +302,23 @@
           <p class="small muted">par <button type="button" class="lien-bouton" data-sel="${n.auteur.id}">${esc(n.auteur.ref.nom)}</button> · ${nb(n.deg)} usages</p>
           <p class="xs faint">Usages par type de site</p>${pile(parType)}
           ${paysTxt ? `<p class="xs faint">Pays des sites : ${paysTxt}</p>` : ''}
-          <div class="panneau-actions"><a class="btn btn-sm" href="image.php?id=${n.ref.id}">Ouvrir la fiche</a><button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer</button></div>`;
+          <div class="panneau-actions"><a class="btn btn-sm" href="image.php?id=${n.ref.id}">Ouvrir la fiche</a><button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button></div>`;
       } else {
         html = `<p class="eyebrow">Site sélectionné</p>
           <p class="tag"><span class="dot" style="background:${COULEUR[n.type]}"></span>${LABELS[n.type]} · ${esc(n.ref.pays)}</p>
           <h2 class="t-4 strong">${esc(n.ref.nom)}</h2>
           <p class="small muted">Reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</p>
           <ul class="panneau-liste">${n.images.map((i) => vignette(i, esc(i.auteur.ref.nom))).join('')}</ul>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="centrer">Centrer le réseau sur ce site</button>`;
+          <button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button>`;
       }
       panneau.innerHTML = html;
-      // Sur petit écran, le panneau est sous le graphe : on le ramène à l'écran
-      const r = panneau.getBoundingClientRect();
-      if (r.top > window.innerHeight - 80) panneau.scrollIntoView({ behavior: reduit ? 'auto' : 'smooth', block: 'start' });
     }
     if (panneau) {
       panneau.addEventListener('click', (e) => {
         const cible = e.target.closest('[data-sel], [data-action]');
         if (!cible) return;
-        if (cible.dataset.sel) { const n = parId.get(cible.dataset.sel); if (n) { selectionner(n); zoomSur([...voisinage(n)]); } }
-        else if (cible.dataset.action === 'centrer' && etat.selection) zoomSur([...voisinage(etat.selection)]);
+        if (cible.dataset.sel) { const n = parId.get(cible.dataset.sel); if (n) { selectionner(n); centrerSur(n); } }
+        else if (cible.dataset.action === 'liens' && etat.selection) zoomSur([...voisinage(etat.selection)]);
       });
     }
 
@@ -311,12 +348,14 @@
     gNoeuds.on('click', (evt, n) => {
       cacher();
       if (!explorer) { window.location.href = `explorer.php?${PARAM[n.genre]}=${n.ref.id}`; return; }
-      selectionner(etat.selection === n ? null : n);
+      if (etat.selection === n) { selectionner(null); return; }
+      selectionner(n);
+      centrerSur(n);
     }).on('keydown', (evt, n) => {
       if (evt.key === 'Enter' || evt.key === ' ') {
         evt.preventDefault();
         if (!explorer) window.location.href = `explorer.php?auteur=${n.ref.id}`;
-        else selectionner(n);
+        else { selectionner(n); centrerSur(n); }
       }
     });
     // Clic sur le fond : on désélectionne
@@ -360,7 +399,7 @@
               || sites.find((s) => s.ref.nom.toLowerCase().includes(t));
             if (!n) return;
             selectionner(n);
-            zoomSur([...voisinage(n)]);
+            centrerSur(n);
           }, 250);
         });
       }
@@ -380,7 +419,7 @@
     const fin = () => {
       if (dejaZoome) return;
       dejaZoome = true;
-      if (initial && new URLSearchParams(window.location.search).toString()) zoomSur([...voisinage(initial)]);
+      if (initial && new URLSearchParams(window.location.search).toString()) centrerSur(initial);
     };
     if (reduit) {
       for (let i = 0; i < 320; i++) sim.tick();

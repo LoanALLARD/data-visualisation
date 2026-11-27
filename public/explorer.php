@@ -24,13 +24,13 @@ page_debut('Explorer le réseau', 'explorer', 'Le réseau des auteurs, de leurs 
   </div>
 
   <div class="row" style="align-items: flex-start;">
-    <figure class="card ambient" style="flex: 3 1 640px; padding: 12px; overflow: hidden;">
+    <figure class="card ambient" style="flex: 3 1 540px; padding: 12px; overflow: hidden;">
       <div class="reseau" data-reseau data-explorer data-src="donnees-reseau" data-largeur="1000" data-hauteur="700" data-selection="a1"></div>
       <figcaption class="xs faint legend" style="padding: 8px 6px 2px;">
         <span class="tag xs"><span class="dot bg-acc" style="width: 12px; height: 12px;"></span>Auteur</span>
         <span class="tag xs"><span class="dot" style="background: var(--fg-2);"></span>Image</span>
         <span class="tag xs"><span class="dot bg-c2" style="width: 7px; height: 7px;"></span>Site, coloré par type</span>
-        <span>Taille d'un point : nombre d'usages. Molette pour zoomer, glisser le fond pour se déplacer, cliquer sur un point pour afficher son détail dans le panneau.</span>
+        <span>Taille d'un point : nombre d'usages. Molette pour zoomer, glisser le fond pour se déplacer. Clic sur un point : son détail et ses liens. Maj + survol : aperçu de ses liens.</span>
       </figcaption>
     </figure>
 

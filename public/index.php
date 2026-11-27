@@ -38,7 +38,7 @@ page_debut('Accueil', '', 'RobinIA cartographie les usages des images sur le web
       </div>
       <div class="reseau" data-reseau data-src="donnees-reseau" data-largeur="1200" data-hauteur="560"></div>
       <div class="row" style="justify-content: space-between; align-items: center; gap: 12px;">
-        <p class="xs faint">Taille d'un point : nombre d'usages. Cliquez sur un point pour l'ouvrir dans l'explorateur. Pour zoomer : Ctrl (ou ⌘) + molette, ou les boutons + et −.</p>
+        <p class="xs faint">Taille d'un point : nombre d'usages. Maj + survol pour voir les liens d'un point, clic pour l'ouvrir dans l'explorateur. Pour zoomer : Ctrl (ou ⌘) + molette, ou les boutons + et −.</p>
         <a class="btn btn-ghost btn-sm" href="explorer.php">Explorer tout le réseau</a>
       </div>
     </figure>
