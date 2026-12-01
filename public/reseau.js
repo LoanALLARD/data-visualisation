@@ -53,10 +53,19 @@
     a.x = a.cx; a.y = a.cy;
     a.images.forEach((i) => { i.x = a.x + alea() * 30; i.y = a.y + alea() * 30; });
   });
-  auteurs.forEach((a) => { a.r = 8 + Math.sqrt(a.usages) * 0.9; });
-  images.forEach((i) => { i.r = 3 + Math.sqrt(i.sites.length) * 1.2; });
-  sites.forEach((s) => { s.r = 2.5 + Math.min(Math.sqrt(s.images.length) * 1.5, 9); });
+  // Deux tailles possibles : selon les usages, ou selon le nombre de liens du point dans le réseau
+  // (pour un auteur : ses images et les sites qui les reprennent).
+  auteurs.forEach((a) => {
+    a.rUsages = 8 + Math.sqrt(a.usages) * 0.9;
+    a.liens = a.images.length + new Set(a.images.flatMap((i) => i.sites)).size;
+  });
+  images.forEach((i) => { i.rUsages = 3 + Math.sqrt(i.sites.length) * 1.2; i.liens = i.sites.length + 1; });
+  sites.forEach((s) => { s.rUsages = 2.5 + Math.min(Math.sqrt(s.images.length) * 1.5, 9); s.liens = s.images.length; });
   const noeuds = [...sites, ...images, ...auteurs];
+  const rayonLiens = d3.scaleSqrt().domain([1, d3.max(noeuds, (n) => n.liens)]).range([3, 16]);
+  const parLiens = $('#taille-liens');
+  const tailles = () => noeuds.forEach((n) => { n.r = parLiens.checked ? rayonLiens(n.liens) : n.rUsages; });
+  tailles();
 
   // Un point et tout ce qui lui est relié
   const voisins = (n) => new Set([n, ...(n.genre === 'auteur' ? n.images.flatMap((i) => [i, ...i.sites])
@@ -176,7 +185,7 @@
   addEventListener('blur', () => montrerApercu(null));
 
   // ---------- Sélection, filtres et fiche ----------
-  const etat = { sel: null, types: new Set(TYPES), jusqua: null, voir: { auteur: true, image: true, site: true, noms: true } };
+  const etat = { sel: null, types: new Set(TYPES), depuis: '0000', jusqua: '9999', voir: { auteur: true, image: true, site: true, noms: true } };
 
   function afficherEtiquettes(v = etat.sel && voisins(etat.sel)) {
     etiquettes
@@ -184,7 +193,7 @@
       .classed('pale', (n) => v && !v.has(n));
   }
   function appliquer() {
-    const actif = (l) => !l.type || (etat.types.has(l.type) && (!etat.jusqua || l.mois <= etat.jusqua));
+    const actif = (l) => !l.type || (etat.types.has(l.type) && l.mois >= etat.depuis && l.mois <= etat.jusqua);
     const sitesActifs = new Set(liens.filter(actif).map((l) => l.target));
     const visible = (n) => etat.voir[n.genre] && (n.genre !== 'site' || sitesActifs.has(n));
     const v = etat.sel && voisins(etat.sel);
@@ -260,18 +269,30 @@
     etat.voir[c.dataset.voir] = c.checked;
     appliquer();
   }));
+  parLiens.addEventListener('change', () => {
+    tailles();
+    points.transition().duration(duree).attr('r', (n) => n.r);
+    sim.force('collision').radius((n) => n.r + 3);
+    sim.alpha(0.3).restart();
+  });
 
   const listeMois = [...new Set(liens.map((l) => l.mois))].sort();
-  const curseur = $('#periode');
-  curseur.max = listeMois.length - 1;
-  curseur.value = curseur.max;
-  $('#debut').textContent = mois(listeMois[0]);
-  curseur.addEventListener('input', () => {
-    const m = listeMois[curseur.value];
-    etat.jusqua = +curseur.value === listeMois.length - 1 ? null : m;
-    $('#fin').textContent = etat.jusqua ? mois(m) : 'aujourd’hui';
+  const dernier = listeMois.length - 1, depuis = $('#depuis'), jusqua = $('#jusqua');
+  depuis.max = jusqua.max = jusqua.value = dernier;
+  function periode() {
+    const a = +depuis.value, b = +jusqua.value;
+    etat.depuis = listeMois[a];
+    etat.jusqua = listeMois[b];
+    $('#debut').textContent = mois(listeMois[a]);
+    $('#fin').textContent = b === dernier ? 'aujourd’hui' : mois(listeMois[b]);
+    $('.periode').style.cssText = `--a: ${a / dernier}; --b: ${b / dernier}`;
     appliquer();
-  });
+  }
+  // Les poignées restent séparées : la tranche dure au moins 3 mois.
+  const ECART = 2;
+  depuis.addEventListener('input', () => { depuis.value = Math.min(depuis.value, jusqua.value - ECART); periode(); });
+  jusqua.addEventListener('input', () => { jusqua.value = Math.max(jusqua.value, +depuis.value + ECART); periode(); });
+  periode();
 
   $('#recherche').addEventListener('input', (e) => {
     const t = e.target.value.trim().toLowerCase();

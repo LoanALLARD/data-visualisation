@@ -45,7 +45,15 @@ header .discret { margin-left: auto; font-size: 13px; }
 aside { overflow-y: auto; border-left: 1px solid var(--trait); }
 aside section { padding: 18px 20px; border-bottom: 1px solid var(--trait); }
 aside label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-#periode { width: 100%; margin: 4px 0 8px; }
+/* Période : deux curseurs superposés, la bande colorée va de l'un à l'autre */
+.periode {
+  --a: 0; --b: 1; position: relative; height: 18px; margin: 4px 0 8px;
+  background: linear-gradient(to right, var(--trait) calc(8px + (100% - 16px) * var(--a)), var(--lien) 0 calc(8px + (100% - 16px) * var(--b)), var(--trait) 0) center / 100% 4px no-repeat;
+}
+.periode input { position: absolute; inset: 0; width: 100%; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.periode input::-webkit-slider-thumb { width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%; background: var(--lien); box-shadow: 0 0 0 1px var(--lien); pointer-events: auto; cursor: pointer; -webkit-appearance: none; }
+.periode input::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: var(--lien); box-shadow: 0 0 0 1px var(--lien); pointer-events: auto; cursor: pointer; }
+.periode input::-moz-range-track { background: none; }
 .symboles { list-style: none; margin: 0 0 10px; padding: 0; }
 .symboles li { display: flex; align-items: center; padding: 2px 0; }
 .symboles i { margin-right: 4px; }

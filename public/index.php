@@ -41,10 +41,14 @@ $reseau = reseau();
       <label><input type="checkbox" data-voir="image" checked> Images</label>
       <label><input type="checkbox" data-voir="site" checked> Sites</label>
       <label><input type="checkbox" data-voir="noms" checked> Noms des auteurs</label>
+      <label><input type="checkbox" id="taille-liens" checked> Taille selon le nombre de liens</label>
     </section>
     <section>
       <h2>Période</h2>
-      <input id="periode" type="range" min="0" aria-label="Afficher les usages jusqu'à">
+      <div class="periode">
+        <input id="depuis" type="range" min="0" value="0" aria-label="Afficher les usages à partir de">
+        <input id="jusqua" type="range" min="0" aria-label="Afficher les usages jusqu'à">
+      </div>
       <p class="discret">Du <span id="debut"></span> à <span id="fin">aujourd’hui</span></p>
     </section>
     <section>
@@ -54,7 +58,7 @@ $reseau = reseau();
         <li><i class="image"></i>Image</li>
         <li><i class="presse"></i><i class="reseaux"></i><i class="blogs"></i><i class="ecommerce"></i><i class="ia"></i>Site, selon son type</li>
       </ul>
-      <p class="discret">La taille d'un point suit le nombre d'usages.</p>
+      <p class="discret">Plus un point a de liens, plus il est gros (case décochée : selon les usages).</p>
       <p class="discret">Molette : zoomer. Glisser : se déplacer. Clic : la fiche. Maj + survol : les liens.</p>
     </section>
   </aside>
