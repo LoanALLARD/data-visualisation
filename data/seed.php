@@ -1,7 +1,15 @@
 <?php
 // RobinIA : crée data/robinia.sqlite et le remplit avec des données d'exemple.
 // Usage : php data/seed.php
-// Les données sont fictives et reproductibles (graine fixe).
+//
+// Les données sont fictives mais suivent des règles simples, décrites dans docs/06-donnees.md :
+//  - chaque auteur a un profil (le type de site qui reprend surtout ses images) ;
+//  - chaque auteur est repris par un petit groupe de sites habituels, ce qui fait apparaître
+//    des communautés dans le réseau ;
+//  - une reprise sur deux environ arrive peu après la publication, avec un délai qui dépend du type
+//    de site (la presse reprend vite, les datasets IA tard) ; les autres s’étalent jusqu’à aujourd’hui ;
+//  - le statut d'un usage dépend de son ancienneté et de son caractère commercial.
+// La graine est fixe : on obtient toujours la même base.
 
 declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
@@ -15,6 +23,7 @@ $pdo->exec(file_get_contents(__DIR__ . '/schema.sql'));
 mt_srand(2026);
 function alea(): float { return mt_rand() / mt_getrandmax(); }
 function gauss(): float { return sqrt(-2 * log(max(alea(), 1e-9))) * cos(2 * M_PI * alea()); }
+/** Tire une clé selon des poids : choix(['a' => 3, 'b' => 1]). */
 function choix(array $poids): string
 {
     $u = alea() * array_sum($poids);
@@ -33,27 +42,36 @@ function slug(string $s): string
 function jours(string $iso): int { return intdiv(strtotime($iso . ' 12:00 UTC'), 86400); }
 function iso(int $j): string { return gmdate('Y-m-d', $j * 86400); }
 
+$TYPES = array_keys(RB_TYPES); // presse, reseaux, blogs, ecommerce, ia
+
 $pdo->beginTransaction();
 
-// --- Auteurs
+// ---------------------------------------------------------------------------
+// Auteurs et leur profil
+// profil : part attendue de chaque type de site parmi les reprises
+//          [presse, reseaux, blogs, ecommerce, ia]
+// notoriete : multiplie le nombre moyen de reprises par image
+// ---------------------------------------------------------------------------
 $auteurs = [
-    [1, 'Camille Roussel', 'Photographe', 'Marseille'],
-    [2, 'Léo Marchetti', 'Photographe', 'Nice'],
-    [3, 'Inès Belkacem', 'Illustratrice', 'Lyon'],
-    [4, 'Hugo Lefèvre', 'Photographe', 'Lille'],
-    [5, 'Maëlle Tran', 'Illustratrice', 'Nantes'],
-    [6, 'Samuel Okafor', 'Photographe', 'Paris'],
-    [7, 'Clara Dubois', 'Artiste peintre', 'Bordeaux'],
-    [8, 'Yanis Moreau', 'Photographe', 'Toulouse'],
-    [9, 'Zoé Lambert', 'Illustratrice', 'Strasbourg'],
-    [10, 'Paul Nguyen', 'Photographe', 'Rennes'],
+    1  => ['Camille Roussel', 'Photographe', 'Marseille', [30, 35, 15, 12, 8], 1.0],   // presse régionale et réseaux
+    2  => ['Léo Marchetti', 'Photographe', 'Nice', [60, 15, 10, 10, 5], 1.3],          // photographe de presse
+    3  => ['Inès Belkacem', 'Illustratrice', 'Lyon', [5, 70, 10, 10, 5], 1.5],         // très partagée sur les réseaux
+    4  => ['Hugo Lefèvre', 'Photographe', 'Lille', [12, 13, 60, 10, 5], 0.8],          // blogs et sites de tourisme
+    5  => ['Maëlle Tran', 'Illustratrice', 'Nantes', [5, 20, 10, 5, 60], 1.0],         // style aspiré par les datasets IA
+    6  => ['Samuel Okafor', 'Photographe', 'Paris', [10, 15, 10, 60, 5], 1.0],         // revendu en affiches et objets
+    7  => ['Clara Dubois', 'Artiste peintre', 'Bordeaux', [10, 30, 5, 50, 5], 0.9],    // tirages vendus en ligne
+    8  => ['Yanis Moreau', 'Photographe', 'Toulouse', [45, 10, 35, 5, 5], 0.9],        // presse et blogs
+    9  => ['Zoé Lambert', 'Illustratrice', 'Strasbourg', [5, 45, 5, 5, 40], 1.0],      // réseaux et datasets IA
+    10 => ['Paul Nguyen', 'Photographe', 'Rennes', [30, 15, 45, 5, 5], 0.6],           // blogs et presse régionale
 ];
 $st = $pdo->prepare('INSERT INTO auteurs (id, nom, metier, ville) VALUES (?, ?, ?, ?)');
-foreach ($auteurs as $a) {
-    $st->execute($a);
+foreach ($auteurs as $id => $a) {
+    $st->execute([$id, $a[0], $a[1], $a[2]]);
 }
 
-// --- Images : [auteur, titre, lieu, licence, créée le, visuel]
+// ---------------------------------------------------------------------------
+// Images : [auteur, titre, lieu, licence, créée le, visuel]
+// ---------------------------------------------------------------------------
 $images = [
     [1, 'Calanque de Sormiou au lever du jour', 'Calanque de Sormiou, Marseille', 'Tous droits réservés, licence presse sur demande', '2025-03-12', 'ph-1'],
     [1, 'Sainte-Victoire en hiver', 'Montagne Sainte-Victoire', 'Tous droits réservés', '2025-01-18', 'ph-6'],
@@ -107,52 +125,43 @@ foreach ($images as $i => $im) {
     $st->execute([$id, ...$im, $ref]);
 }
 
-// --- Sites
-$paysGeneriques = ['FR' => 36, 'DE' => 10, 'BE' => 8, 'CH' => 6, 'ES' => 6, 'IT' => 6, 'GB' => 5, 'NL' => 3, 'US' => 8, 'CA' => 5, 'PT' => 2, 'PL' => 2, 'AT' => 1, 'SE' => 1, 'JP' => 1];
+// ---------------------------------------------------------------------------
+// Sites : des noms qui disent ce qu'ils sont, et un pays cohérent.
+// Les datasets IA n'ont pas de pays (code INT).
+// ---------------------------------------------------------------------------
 $sites = [
     'presse' => [
-        ['Quotidien régional', 'FR'], ['Magazine voyage', 'FR'], ['Hebdo régional', 'FR'], ['Revue nature', 'CH'],
-        ['Magazine en ligne', 'FR'], ['Gazette du Nord', 'BE'], ['Mensuel photo', 'FR'], ['Gazette des Alpes', 'CH'],
-        ['Courrier culture', 'FR'], ['Coastline Weekly', 'GB'], ['Kunstblatt Online', 'DE'], ['Diario Viajes', 'ES'],
-        ['Rivista Luce', 'IT'], ['Travel Notes Magazine', 'US'], ['Nordlicht Magazin', 'AT'], ['Revista Sol', 'PT'],
-        ['Revue des voyages', 'FR'], ['Hebdo des arts', 'BE'],
+        ['Quotidien régional', 'FR'], ['Hebdo régional', 'FR'], ['Magazine voyage', 'FR'], ['Revue nature', 'CH'],
+        ['Magazine en ligne', 'FR'], ['Quotidien national', 'FR'], ['Mensuel photo', 'FR'], ['Agence photo européenne', 'BE'],
+        ['Hebdo culturel', 'BE'], ['Gazette des Alpes', 'CH'], ['Kunstblatt Online', 'DE'], ['Diario Viajes', 'ES'],
+        ['Rivista Luce', 'IT'], ['Travel Notes Magazine', 'US'],
     ],
     'reseaux' => [
-        ['@soleil.sud', 'BE'], ['@calanques_lover', 'FR'], ['@mer.et.lumiere', 'BE'], ['@voyages.provence', 'CH'],
-        ['@photo.nord', 'CA'], ['@balades.marseille', 'FR'],
+        ['@calanques_lover', 'FR'], ['@balades.marseille', 'FR'], ['@soleil.sud', 'BE'], ['@mer.et.lumiere', 'BE'],
+        ['@voyages.provence', 'CH'], ['@photo.nord', 'CA'], ['@lyon.street', 'FR'], ['@dessins.du.jour', 'FR'],
+        ['@paris.toits', 'FR'], ['@bordeaux.vibes', 'FR'], ['@strasbourg.noel', 'FR'], ['@bretagne.paysages', 'FR'],
+        ['@nantes.creative', 'FR'], ['@illus.daily', 'US'], ['@art.inspiration', 'US'], ['@travel.inspo', 'GB'],
+        ['@wanderlust.eu', 'DE'], ['@japan.loves.france', 'JP'],
     ],
     'blogs' => [
-        ['Forum photo', 'FR'], ['Blog de randonnée', 'FR'], ['Blog de voyage', 'FR'], ['Carnet de route', 'FR'],
-        ['Blog cuisine du Sud', 'FR'], ['Wiki des paysages', 'INT'], ['Blog déco', 'FR'], ['Journal de bord', 'BE'],
-        ['Le petit guide', 'FR'], ['Site d’une association', 'FR'], ['Forum montagne', 'CH'], ['Blog de mariage', 'FR'],
-        ['Wanderblog', 'DE'], ['Viajeros', 'ES'], ['Fotoforum', 'DE'], ['Travel diary', 'GB'],
-        ['Blog nature', 'BE'], ['Portfolio étudiant', 'FR'], ['Site municipal', 'FR'], ['Blog architecture', 'CH'],
-        ['Hiking notes', 'US'], ['Blog photo', 'CA'],
+        ['Forum photo', 'FR'], ['Blog de randonnée', 'FR'], ['Blog de voyage', 'FR'], ['Carnet de route', 'BE'],
+        ['Site d’office de tourisme', 'FR'], ['Wiki des paysages', 'FR'], ['Blog déco', 'FR'], ['Site d’une association', 'FR'],
+        ['Blog architecture', 'FR'], ['Forum montagne', 'CH'], ['Wanderblog', 'DE'], ['Viajeros', 'ES'],
+        ['Hiking notes', 'US'], ['Blog photo québécois', 'CA'],
     ],
     'ecommerce' => [
         ['Boutique de décoration en ligne', 'BE'], ['Affiches et posters', 'CA'], ['Agence de voyages', 'CH'], ['Imprimerie en ligne', 'FR'],
-        ['Papeterie créative', 'FR'], ['Coques et accessoires', 'DE'], ['Toiles et cadres', 'FR'], ['Hôtel en ligne', 'ES'],
-        ['Vêtements imprimés', 'IT'], ['Cartes postales', 'FR'], ['Place de marché', 'US'], ['Mobilier design', 'NL'],
-        ['Location de vacances', 'PT'], ['Puzzles et jeux', 'GB'],
+        ['Toiles et cadres', 'FR'], ['Papeterie créative', 'FR'], ['Cartes postales', 'FR'], ['Coques et accessoires', 'DE'],
+        ['Vêtements imprimés', 'IT'], ['Mobilier design', 'NL'], ['Puzzles et jeux', 'GB'], ['Place de marché', 'US'],
     ],
     'ia' => [
-        ['LAION-5B (dataset public)', 'INT'], ['Dataset image-texte public A', 'INT'], ['Dataset image-texte public B', 'INT'],
-        ['Corpus de légendes', 'INT'], ['Banque d’entraînement ouverte', 'INT'], ['Dataset photo libre', 'US'],
-        ['Résumé AI Act, modèle A', 'INT'], ['Résumé AI Act, modèle B', 'INT'], ['Dataset multimodal', 'INT'],
+        ['LAION-5B (dataset public)', 'INT'], ['Dataset image-texte A', 'INT'], ['Dataset image-texte B', 'INT'],
+        ['Corpus de légendes d’images', 'INT'], ['Banque d’images d’entraînement', 'INT'], ['Dataset d’illustrations', 'INT'],
     ],
 ];
-// Comptes de réseaux sociaux supplémentaires, jusqu'à 32
-$prefixes = ['regards', 'carnet', 'instants', 'horizon', 'lumiere', 'escapade', 'pixel', 'ailleurs', 'vagabond', 'cadrage', 'atelier', 'reflets', 'nuances', 'chemins', 'paysages', 'urbain'];
-$suffixes = ['.photo', '_voyage', '.daily', '.fr', '_art', '.studio'];
-while (count($sites['reseaux']) < 32) {
-    $h = '@' . $prefixes[mt_rand(0, count($prefixes) - 1)] . $suffixes[mt_rand(0, count($suffixes) - 1)];
-    if (!in_array($h, array_column($sites['reseaux'], 0), true)) {
-        $sites['reseaux'][] = [$h, choix($paysGeneriques)];
-    }
-}
 $st = $pdo->prepare('INSERT INTO sites (id, nom, domaine, type, pays) VALUES (?, ?, ?, ?, ?)');
 $siteId = [];      // nom => id
-$parType = [];     // type => [ids]
+$parType = [];     // type => [id => pays]
 $id = 0;
 foreach ($sites as $type => $liste) {
     foreach ($liste as [$nom, $pays]) {
@@ -160,17 +169,53 @@ foreach ($sites as $type => $liste) {
         $domaine = $type === 'reseaux' ? 'reseau-photo.example/' . $nom : slug($nom) . '.example';
         $st->execute([$id, $nom, $domaine, $type, $pays]);
         $siteId[$nom] = $id;
-        $parType[$type][] = $id;
-    }
-}
-$typeDuSite = [];
-foreach ($parType as $type => $ids) {
-    foreach ($ids as $sid) {
-        $typeDuSite[$sid] = $type;
+        $parType[$type][$id] = $pays;
     }
 }
 
-// --- Usages
+// ---------------------------------------------------------------------------
+// Sites habituels de chaque auteur : un petit groupe par type, de taille
+// proportionnelle à son profil. Les sites français (et francophones) sont préférés.
+// ---------------------------------------------------------------------------
+$affinitePays = fn (string $p) => match ($p) { 'FR' => 3, 'BE', 'CH', 'CA' => 2, default => 1 };
+$habituels = []; // auteur => type => [ids]
+foreach ($auteurs as $aid => $a) {
+    foreach ($TYPES as $k => $type) {
+        $taille = min(count($parType[$type]), 2 + (int) round($a[3][$k] / 10));
+        $restants = $parType[$type];
+        $groupe = [];
+        while (count($groupe) < $taille && $restants) {
+            $poids = [];
+            foreach ($restants as $sid => $pays) {
+                $poids[$sid] = $affinitePays($pays);
+            }
+            $sid = (int) choix($poids);
+            $groupe[] = $sid;
+            unset($restants[$sid]);
+        }
+        $habituels[$aid][$type] = $groupe;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Usages
+// ---------------------------------------------------------------------------
+$aujourdhui = jours(RB_AUJOURDHUI);
+// Délai moyen avant une reprise, en jours, selon le type de site
+$delaiMoyen = ['presse' => 12, 'reseaux' => 20, 'blogs' => 60, 'ecommerce' => 75, 'ia' => 150];
+$commercial = fn (string $type) => in_array($type, ['presse', 'ecommerce'], true) ? 1 : 0;
+/** Statut selon l'ancienneté et le type d'usage. */
+function statut(string $type, int $jour, int $aujourdhui, int $commercial): string
+{
+    if ($jour > $aujourdhui - 21) {
+        return $commercial || $type === 'ia' ? 'a_traiter' : 'a_verifier';
+    }
+    if ($type === 'ia') {
+        return choix(['resolu' => 70, 'a_traiter' => 30]);
+    }
+    return $commercial ? choix(['resolu' => 60, 'autorise' => 40]) : choix(['autorise' => 85, 'resolu' => 15]);
+}
+
 $stU = $pdo->prepare('INSERT INTO usages (image_id, site_id, vu_le, commercial, statut) VALUES (?, ?, ?, ?, ?)');
 
 // Image 1 (Calanque de Sormiou) : usages fixes, repris sur les maquettes
@@ -186,46 +231,41 @@ $calanque = [
 ];
 foreach ($calanque as [$nom, $date, $statut]) {
     $sid = $siteId[$nom];
-    $stU->execute([1, $sid, $date, in_array($typeDuSite[$sid], ['presse', 'ecommerce'], true) ? 1 : 0, $statut]);
+    $type = array_key_first(array_filter($parType, fn ($l) => isset($l[$sid])));
+    $stU->execute([1, $sid, $date, $commercial($type), $statut]);
 }
 
-// Les autres images : usages tirés au hasard
-$debut = jours('2024-12-01');
-$fin = jours(RB_AUJOURDHUI);
-$poidsTypes = ['presse' => 0.19, 'reseaux' => 0.38, 'blogs' => 0.22, 'ecommerce' => 0.15, 'ia' => 0.06];
 foreach ($images as $i => $im) {
     $imageId = $i + 1;
     if ($imageId === 1) {
         continue;
     }
-    $n = (int) max(2, min(40, round(exp(gauss() * 0.7 + 2.6))));
-    $depart = max($debut, jours($im[4]) + 2);
-    $dejaPris = [];
-    for ($k = 0; $k < $n; $k++) {
-        $t = alea() ** 0.85;
-        $jour = (int) round($depart + $t * ($fin - $depart));
-        $frac = ($jour - $debut) / ($fin - $debut);
-        $poids = $poidsTypes;
-        $poids['ia'] *= 0.3 + 1.7 * $frac;
-        $type = choix($poids);
-        $libres = array_values(array_diff($parType[$type], $dejaPris));
+    $aid = $im[0];
+    [$nom, , , $profil, $notoriete] = $auteurs[$aid];
+    $cree = jours($im[4]);
+    // Nombre de reprises visé : environ 9 en moyenne, multiplié par la notoriété de l'auteur
+    $vise = (int) max(2, min(30, round(exp(gauss() * 0.5 + 2.2) * $notoriete)));
+    $pris = [];
+    for ($essai = 0; count($pris) < $vise && $essai < $vise * 4; $essai++) {
+        $type = choix(array_combine($TYPES, $profil));
+        // 85 % du temps : un site habituel de l'auteur ; sinon, n'importe quel site du type
+        $groupe = alea() < 0.85 ? $habituels[$aid][$type] : array_keys($parType[$type]);
+        $libres = array_values(array_diff($groupe, array_keys($pris)));
         if (!$libres) {
             continue;
         }
+        // 60 % des reprises arrivent dans la vague qui suit la publication (délai selon le type de site),
+        // 40 % s'étalent ensuite jusqu'à aujourd'hui (une image continue de circuler)
+        $jour = alea() < 0.6
+            ? $cree + 1 + (int) round(-log(max(alea(), 1e-9)) * $delaiMoyen[$type])
+            : $cree + 1 + (int) round(alea() * ($aujourdhui - $cree - 1));
+        if ($jour > $aujourdhui) {
+            continue; // pas encore repris : les images récentes ont naturellement moins d'usages
+        }
         $sid = $libres[mt_rand(0, count($libres) - 1)];
-        $dejaPris[] = $sid;
-        $commercial = match ($type) {
-            'ecommerce' => 1,
-            'presse' => alea() < 0.7 ? 1 : 0,
-            'reseaux' => alea() < 0.08 ? 1 : 0,
-            'blogs' => alea() < 0.15 ? 1 : 0,
-            default => 0,
-        };
-        $recent = $jour >= $fin - 14;
-        $statut = $recent
-            ? choix(['a_traiter' => 55, 'a_verifier' => 20, 'autorise' => 20, 'pas_mon_image' => 5])
-            : choix(['autorise' => 72, 'resolu' => 18, 'pas_mon_image' => 5, 'a_verifier' => 2, 'a_traiter' => 3]);
-        $stU->execute([$imageId, $sid, iso($jour), $commercial, $statut]);
+        $c = $commercial($type);
+        $pris[$sid] = true;
+        $stU->execute([$imageId, $sid, iso($jour), $c, statut($type, $jour, $aujourdhui, $c)]);
     }
 }
 

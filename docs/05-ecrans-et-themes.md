@@ -2,6 +2,8 @@
 
 [← Retour au sommaire](../README.md)
 
+> **Prototype actuel** : seule la vue réseau est implémentée, en plein écran, avec la fiche de l'élément sélectionné dans un panneau latéral. Les écrans ci-dessous restent la cible du design.
+
 Chaque écran est construit autour d'une visualisation principale. Deux publics : les **visiteurs**, qui explorent les images, leurs auteurs et leurs usages, et les **auteurs**, qui suivent l'usage de leurs propres images et reçoivent les alertes.
 
 ## Les écrans

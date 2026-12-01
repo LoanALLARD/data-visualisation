@@ -13,6 +13,7 @@ Ce dépôt rassemble la recherche et le design de l'interface web. Le cœur du p
 | [docs/03-inspirations.md](docs/03-inspirations.md) | Ce qu'on reprend des deux images de référence |
 | [docs/04-depots-open-source.md](docs/04-depots-open-source.md) | Dépôts GitHub de data-visualisation à reprendre ou dont s'inspirer, licences, stack recommandée |
 | [docs/05-ecrans-et-themes.md](docs/05-ecrans-et-themes.md) | Les 12 écrans et le thème retenu |
+| [docs/06-donnees.md](docs/06-donnees.md) | Le jeu de données d'exemple : tables, profils des auteurs, règles de génération |
 | [docs/annexe-technique.md](docs/annexe-technique.md) | En bref : d'où viendraient les données (hors interface) |
 
 ## L'essentiel
@@ -31,7 +32,15 @@ Ce dépôt rassemble la recherche et le design de l'interface web. Le cœur du p
 
 ## Prototype du site
 
-Les 5 écrans du parcours visiteur sont implémentés : accueil, explorer le réseau, observatoire des usages, recherche et fiche image.
+Pour l'instant, le site tient en **une seule page** : le réseau auteurs → images → sites en plein écran, avec un panneau latéral qui affiche la fiche de l'élément sélectionné (auteur, image ou site). Les autres écrans des maquettes ne sont pas implémentés.
+
+**Ce qu'on peut faire**
+- zoomer à la molette ou avec les boutons + et −, se déplacer en glissant le fond, déplacer un point ;
+- cliquer sur un point : il est recentré, ses liens ressortent et sa fiche s'affiche dans le panneau ;
+- Maj + survol : voir les liens d'un point sans le sélectionner ;
+- filtrer par type de site, masquer auteurs, images ou sites, limiter à une période ;
+- chercher un auteur, une image ou un site ;
+- ouvrir directement sur un élément : `?auteur=1`, `?image=12` ou `?site=5`.
 
 **Stack** : PHP 8 sans framework, SQLite, JavaScript avec [D3.js](https://d3js.org) 7.9 (chargé depuis jsDelivr), CSS du thème Constellation. Pas d'étape de compilation.
 
@@ -45,21 +54,20 @@ php data/seed.php
 php -S localhost:8000 -t public
 ```
 
-Puis ouvrir http://localhost:8000. La première commande crée `data/robinia.sqlite` avec des données d'exemple reproductibles : 10 auteurs, 44 images, 95 sites, environ 800 usages.
+Puis ouvrir http://localhost:8000. La première commande crée `data/robinia.sqlite` avec des données d'exemple reproductibles : 10 auteurs, 44 images, 64 sites, environ 400 usages. Leurs règles sont décrites dans [docs/06-donnees.md](docs/06-donnees.md).
 
 **Organisation**
 
-| Dossier | Contenu |
+| Fichier | Contenu |
 |---|---|
-| `public/` | Les pages (`index.php`, `explorer.php`, `observatoire.php`, `recherche.php`, `image.php`) et les fichiers statiques |
-| `public/assets/css/robinia.css` | Thème Constellation et composants |
-| `public/assets/js/viz.js` | Graphiques D3 : aire empilée, carte en tuiles, histogramme, frise, mini-graphiques |
-| `public/assets/js/reseau.js` | Réseau auteurs → images → sites (D3-force), filtres et sélection de l'explorateur |
-| `src/bootstrap.php` | Connexion à la base, référentiels (types de site, pays, statuts), en-tête et pied de page |
-| `src/donnees.php` | Requêtes SQL utilisées par les pages |
+| `public/index.php` | La page : barre du haut, zone du réseau, panneau latéral |
+| `public/assets/js/reseau.js` | Le réseau (D3-force) : mise en page, zoom, sélection, filtres, fiche du panneau |
+| `public/assets/css/robinia.css` | Thème Constellation et mise en page plein écran |
+| `src/bootstrap.php` | Connexion à la base, types de site, pays |
+| `src/donnees.php` | La requête qui fournit au réseau ses auteurs, images, sites et liens |
 | `data/` | Schéma SQL et script de données d'exemple |
 
-Chaque page interroge la base en PHP et transmet ses données au JavaScript dans un bloc `<script type="application/json">`. Les visualisations sont calculées à partir de ces données réelles de la base, pas recopiées des maquettes.
+La page interroge la base en PHP et transmet les données au JavaScript dans un bloc `<script type="application/json">`.
 
 ## Design
 

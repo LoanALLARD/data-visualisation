@@ -1,19 +1,41 @@
-/* RobinIA : réseau auteurs → images → sites (D3-force, zoom, panneau de détail).
-   Conteneur : <div data-reseau data-src="id-json" data-largeur="1000" data-hauteur="700" [data-explorer] [data-selection="a1"]>
-   - molette : zoom (sur l'accueil, Ctrl ou ⌘ + molette, pour ne pas bloquer le défilement de la page)
-   - glisser le fond : se déplacer ; glisser un point : le déplacer
-   - survol : met en avant le point et ses voisins
-   - clic : dans l'explorateur, sélectionne le point et met à jour le panneau latéral (#panneau-detail) ;
-            sur l'accueil, ouvre l'explorateur avec ce point sélectionné */
+/* RobinIA : réseau auteurs → images → sites, en plein écran (D3-force).
+   Conteneur : <div class="reseau" data-reseau data-src="id-json" [data-selection="a1"]>
+   - molette : zoom ; glisser le fond : se déplacer ; glisser un point : le déplacer
+   - survol : infobulle ; Maj + survol : le point et ses liens ressortent
+   - clic : sélectionne le point, le recentre et met à jour le panneau latéral (#panneau-detail)
+   - adresse : ?auteur=1, ?image=12 ou ?site=5 pour ouvrir le réseau sur un élément */
 (function () {
   'use strict';
-  const { montrer, cacher, esc, nb, LABELS, COULEUR, TYPES } = window.RB;
-  const ANGLES = { presse: -2.5, reseaux: -0.62, blogs: 0.55, ecommerce: 1.95, ia: 3.05 };
+
+  /* ---------- Référentiels et petites fonctions ---------- */
+  const TYPES = ['presse', 'reseaux', 'blogs', 'ecommerce', 'ia'];
+  const LABELS = { presse: 'Presse', reseaux: 'Réseaux sociaux', blogs: 'Blogs et sites', ecommerce: 'E-commerce', ia: 'Datasets IA' };
+  const COULEUR = { presse: 'var(--c1)', reseaux: 'var(--c2)', blogs: 'var(--c3)', ecommerce: 'var(--c4)', ia: 'var(--c5)' };
+  // Ordre des grappes autour du cercle : les types souvent associés sont voisins
+  // (presse–réseaux, réseaux–datasets IA, e-commerce–blogs, blogs–presse).
+  const ANGLES = { presse: -2.5, reseaux: -0.62, ia: 0.55, ecommerce: 1.95, blogs: 3.05 };
   const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   const PARAM = { a: 'auteur', i: 'image', s: 'site' };
   const reduit = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const graine = (s) => () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
   const initiales = (nom) => { const m = nom.split(/\s+/); return (m[0][0] + m[m.length - 1][0]).toUpperCase(); };
+  const nb = (v) => new Intl.NumberFormat('fr-FR').format(v);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------- Info-bulle ---------- */
+  const tip = document.getElementById('tooltip');
+  function montrer(evt, html) {
+    if (!tip) return;
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const pad = 14, r = tip.getBoundingClientRect();
+    let x = evt.clientX + pad, y = evt.clientY + pad;
+    if (x + r.width > window.innerWidth - 8) x = evt.clientX - r.width - pad;
+    if (y + r.height > window.innerHeight - 8) y = evt.clientY - r.height - pad;
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+  }
+  function cacher() { if (tip) tip.hidden = true; }
 
   /** Barre empilée par type de site, avec sa légende chiffrée. */
   function pile(parType) {
@@ -26,26 +48,30 @@
 
   function construire(el) {
     const d = JSON.parse(document.getElementById(el.dataset.src).textContent);
-    const W = +el.dataset.largeur || 1000, H = +el.dataset.hauteur || 700;
-    const cx = W / 2, cy = H / 2;
-    const explorer = 'explorer' in el.dataset;
+    // Le graphe occupe toute la place disponible : sa taille de départ sert de repère à la mise en page.
+    const W = Math.max(320, el.clientWidth || 1000), H = Math.max(320, el.clientHeight || 700);
+    // Bande du haut occupée par les commandes flottantes (filtres, recherche) : le réseau se place en dessous
+    const calque = el.parentElement && el.parentElement.querySelector('.calque-haut');
+    const haut = calque ? Math.min(H * 0.3, calque.offsetTop + calque.offsetHeight + 8) : 0;
+    const Hu = H - haut; // hauteur utile
+    const cx = W / 2, cy = haut + Hu / 2;
+    let vw = W, vh = H; // taille actuelle de la zone visible (change si la fenêtre est redimensionnée)
     const panneau = document.getElementById('panneau-detail');
     const alea = graine(42);
 
     /* ---------- Données → nœuds et liens ---------- */
     const centres = {};
-    TYPES.forEach((t) => { centres[t] = { x: cx + Math.cos(ANGLES[t]) * W * 0.34, y: cy + Math.sin(ANGLES[t]) * H * 0.31 }; });
+    TYPES.forEach((t) => { centres[t] = { x: cx + Math.cos(ANGLES[t]) * W * 0.34, y: cy + Math.sin(ANGLES[t]) * Hu * 0.31 }; });
     const parId = new Map();
     const auteurs = d.auteurs.map((a, k) => {
       const ang = -Math.PI / 2 + (k * 2 * Math.PI) / d.auteurs.length + 0.3;
       const n = { id: 'a' + a.id, genre: 'a', ref: a, usages: 0, images: [], voisins: new Set(),
-        hx: cx + Math.cos(ang) * W * 0.17, hy: cy + Math.sin(ang) * H * 0.2 };
-      n.x = n.hx + (alea() - 0.5) * 20; n.y = n.hy + (alea() - 0.5) * 20;
+        hx: cx + Math.cos(ang) * W * 0.17, hy: cy + Math.sin(ang) * Hu * 0.2 };
       parId.set(n.id, n); return n;
     });
     const images = d.images.map((im) => {
       const a = parId.get('a' + im.auteur_id);
-      const n = { id: 'i' + im.id, genre: 'i', ref: im, auteur: a, deg: 0, sites: [], voisins: new Set([a]), x: a.x + (alea() - 0.5) * 30, y: a.y + (alea() - 0.5) * 30 };
+      const n = { id: 'i' + im.id, genre: 'i', ref: im, auteur: a, deg: 0, sites: [], voisins: new Set([a]) };
       a.images.push(n); a.voisins.add(n); parId.set(n.id, n); return n;
     });
     const sites = d.sites.map((s) => {
@@ -60,6 +86,21 @@
       return { source: im, target: si, type: si.type, mois: l.m };
     });
     const possede = images.map((im) => ({ source: im.auteur, target: im }));
+    // Chaque auteur est placé du côté de la grappe qui reprend le plus ses images :
+    // un auteur surtout repris par des datasets IA se retrouve du côté de la grappe « Datasets IA ».
+    auteurs.forEach((a) => {
+      const compte = Object.fromEntries(TYPES.map((t) => [t, 0]));
+      a.images.forEach((i) => i.sites.forEach((s) => { compte[s.type]++; }));
+      const [t1, t2] = TYPES.slice().sort((x, y) => compte[y] - compte[x]);
+      if (compte[t1]) {
+        // vers le type principal, légèrement décalé vers le second (au plus 30 %)
+        const w = Math.min(0.3, (compte[t2] / (compte[t1] + compte[t2])) * 0.6);
+        const px = centres[t1].x + (centres[t2].x - centres[t1].x) * w, py = centres[t1].y + (centres[t2].y - centres[t1].y) * w;
+        a.hx = cx + (px - cx) * 0.7; a.hy = cy + (py - cy) * 0.7;
+      }
+      a.x = a.hx + (alea() - 0.5) * 20; a.y = a.hy + (alea() - 0.5) * 20;
+      a.images.forEach((i) => { i.x = a.x + (alea() - 0.5) * 30; i.y = a.y + (alea() - 0.5) * 30; });
+    });
     auteurs.forEach((a) => { a.r = 9 + Math.sqrt(a.usages) * 0.9; });
     images.forEach((i) => { i.r = 3.2 + Math.sqrt(i.deg) * 1.3; });
     sites.forEach((s) => { s.r = 2.6 + Math.min(Math.sqrt(s.deg) * 1.6, 10); });
@@ -84,10 +125,9 @@
       .stop();
 
     /* ---------- Structure SVG ---------- */
-    el.style.aspectRatio = `${W} / ${H}`;
     const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
       .attr('aria-label', `Réseau : ${auteurs.length} auteurs reliés à leurs ${images.length} images, elles-mêmes reliées aux ${sites.length} sites qui les reprennent, regroupés par type de site.`);
-    svg.append('rect').attr('class', 'fond').attr('width', W).attr('height', H);
+    const fond = svg.append('rect').attr('class', 'fond').attr('width', W).attr('height', H);
     const scene = svg.append('g');
     const gLiens = scene.append('g').selectAll('path').data(liens).join('path').attr('class', 'lien').style('stroke', (l) => COULEUR[l.type]);
     const gPossede = scene.append('g').selectAll('line').data(possede).join('line').attr('class', 'lien-auteur');
@@ -123,40 +163,55 @@
     let mouvement = null;
     const enMouvement = () => { el.classList.add('en-mouvement'); clearTimeout(mouvement); mouvement = setTimeout(() => el.classList.remove('en-mouvement'), 180); };
     const zoom = d3.zoom().scaleExtent([0.7, 8]).translateExtent([[-W * 0.4, -H * 0.4], [W * 1.4, H * 1.4]])
-      .filter((e) => (e.type === 'wheel' ? explorer || e.ctrlKey || e.metaKey : !e.button))
+      .filter((e) => e.type === 'wheel' || !e.button)
       .on('start', () => { el.classList.add('deplacement'); cacher(); })
       .on('zoom', (e) => { scene.attr('transform', e.transform); enMouvement(); if (e.transform.k !== k) { k = e.transform.k; tailles(); } })
       .on('end', () => el.classList.remove('deplacement'));
     svg.call(zoom).on('dblclick.zoom', null);
+    // Cadre un ensemble de points (« Voir tous ses liens »)
     const zoomSur = (liste) => {
       if (!liste.length) return;
       const x0 = d3.min(liste, (n) => n.x - n.r), x1 = d3.max(liste, (n) => n.x + n.r);
       const y0 = d3.min(liste, (n) => n.y - n.r), y1 = d3.max(liste, (n) => n.y + n.r);
-      const s = Math.max(1, Math.min(3.5, 0.8 / Math.max((x1 - x0) / W, (y1 - y0) / H)));
-      const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+      const s = Math.max(1, Math.min(3.5, 0.8 / Math.max((x1 - x0) / vw, (y1 - y0) / vh)));
+      const t = d3.zoomIdentity.translate(vw / 2, vh / 2).scale(s).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
       svg.transition().duration(reduit ? 0 : 750).call(zoom.transform, t);
     };
     // Amène un point au centre du graphe, avec un léger zoom (sans dézoomer si l'on est déjà plus près)
     const centrerSur = (n) => {
       if (!n) return;
       const s = Math.min(8, Math.max(k, 2));
-      const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-n.x, -n.y);
+      const t = d3.zoomIdentity.translate(vw / 2, vh / 2).scale(s).translate(-n.x, -n.y);
       svg.transition().duration(reduit ? 0 : 650).ease(d3.easeCubicInOut).call(zoom.transform, t);
     };
+    const vueEntiere = () => d3.zoomIdentity.translate((vw - W) / 2, (vh - H) / 2);
 
     const controles = document.createElement('div');
     controles.className = 'reseau-controles';
     controles.innerHTML = '<button type="button" class="icon-btn" data-z="plus" aria-label="Zoomer">+</button>' +
       '<button type="button" class="icon-btn" data-z="moins" aria-label="Dézoomer">−</button>' +
-      '<button type="button" class="icon-btn" data-z="reset" aria-label="Recentrer le réseau">⤢</button>';
+      '<button type="button" class="icon-btn" data-z="reset" aria-label="Voir tout le réseau">⤢</button>';
     el.appendChild(controles);
     controles.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const tr = svg.transition().duration(reduit ? 0 : 350);
       if (b.dataset.z === 'plus') zoom.scaleBy(tr, 1.5);
       else if (b.dataset.z === 'moins') zoom.scaleBy(tr, 1 / 1.5);
-      else zoom.transform(tr, d3.zoomIdentity);
+      else zoom.transform(tr, vueEntiere());
     });
+
+    // Fenêtre redimensionnée : la zone visible change de taille, le réseau reste centré
+    new ResizeObserver(() => {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h || (w === vw && h === vh)) return;
+      const t = d3.zoomTransform(svg.node());
+      const centreX = (vw / 2 - t.x) / t.k, centreY = (vh / 2 - t.y) / t.k; // point du réseau au centre de l'écran
+      vw = w; vh = h;
+      svg.attr('viewBox', `0 0 ${vw} ${vh}`);
+      fond.attr('width', vw).attr('height', vh);
+      zoom.extent([[0, 0], [vw, vh]]);
+      svg.call(zoom.transform, d3.zoomIdentity.translate(vw / 2 - centreX * t.k, vh / 2 - centreY * t.k).scale(t.k));
+    }).observe(el);
 
     /* ---------- Dessin ---------- */
     const courbe = (l) => {
@@ -187,7 +242,19 @@
           lx = Math.max(minX, Math.min(maxX, c.x));
           ly = dy < 0.25 ? c.y - rayon - 16 : c.y + rayon + fs + 10;
         }
-        ly = Math.max(fs + 6, Math.min(H - 10, ly));
+        grp.pos = { c, rayon, lx, ly: Math.max(haut + fs + 6, Math.min(H - 10, ly)), larg, fs, carre, g, txt };
+      });
+      // Deux noms qui se chevauchent (fenêtre étroite) : le second est décalé vers le haut ou le bas
+      for (let i = 0; i < groupesTypes.length; i++) {
+        for (let j = i + 1; j < groupesTypes.length; j++) {
+          const a = groupesTypes[i].pos, b = groupesTypes[j].pos;
+          const chevaucheX = Math.abs(a.lx - b.lx) < (a.larg + b.larg) / 2 + 6;
+          const chevaucheY = Math.abs(a.ly - b.ly) < a.fs + 8;
+          if (chevaucheX && chevaucheY) b.ly = Math.max(haut + b.fs + 6, Math.min(H - 10, a.ly + (b.ly >= a.ly ? 1 : -1) * (a.fs + 10)));
+        }
+      }
+      groupesTypes.forEach((grp) => {
+        const { c, rayon, lx, ly, larg, fs, carre, g, txt } = grp.pos;
         g.select('rect').attr('x', lx - larg / 2).attr('y', ly - carre + 1).attr('width', carre).attr('height', carre);
         txt.attr('x', lx - larg / 2 + carre + 8).attr('y', ly + 1);
         let ux = lx - c.x, uy = ly - fs / 3 - c.y; const lu = Math.hypot(ux, uy) || 1; ux /= lu; uy /= lu;
@@ -200,7 +267,7 @@
       });
     }
     function dessiner() {
-      noeuds.forEach((n) => { n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x)); n.y = Math.max(n.r + 4, Math.min(H - n.r - 4, n.y)); });
+      noeuds.forEach((n) => { n.x = Math.max(n.r + 4, Math.min(W - n.r - 4, n.x)); n.y = Math.max(haut + n.r + 4, Math.min(H - n.r - 4, n.y)); });
       gLiens.attr('d', courbe);
       gPossede.attr('x1', (l) => l.source.x).attr('y1', (l) => l.source.y).attr('x2', (l) => l.target.x).attr('y2', (l) => l.target.y);
       gNoeuds.attr('cx', (n) => n.x).attr('cy', (n) => n.y);
@@ -209,15 +276,13 @@
       placerAnneau();
     }
 
-    /* ---------- Survol : le point et ses voisins ressortent ---------- */
+    /* ---------- Survol : infobulle ; Maj + survol : le point et ses liens ressortent ---------- */
     function voisinage(n) {
       const set = new Set([n, ...n.voisins]);
       if (n.genre === 'a') n.images.forEach((i) => i.sites.forEach((s) => set.add(s)));
       return set;
     }
     const lienDans = (v) => (l) => v.has(l.source) && v.has(l.target);
-    // Survol simple : infobulle seulement. Maj + survol : le point et ses liens ressortent.
-    // (Mettre en avant à chaque survol redessinait des centaines d'éléments à chaque mouvement.)
     let survole = null, apercu = null;
     function montrerVoisins(n) {
       if (apercu === n) return;
@@ -239,7 +304,7 @@
       const astuce = '<div class="tt-sub tt-astuce">Maj : voir ses liens · clic : sélectionner</div>';
       if (n.genre === 'a') montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${esc(n.ref.metier)} · ${esc(n.ref.ville)}</div><div class="tt-sub">${n.images.length} images · ${nb(n.usages)} usages</div>${astuce}`);
       else if (n.genre === 'i') montrer(evt, `<div class="tt-titre">${esc(n.ref.titre)}</div><div class="tt-sub">${esc(n.auteur.ref.nom)} · ${nb(n.deg)} usages</div>${astuce}`);
-      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>${astuce}`);
+      else montrer(evt, `<div class="tt-titre">${esc(n.ref.nom)}</div><div class="tt-sub">${LABELS[n.type]} · ${esc(n.ref.pays_nom || n.ref.pays)}</div><div class="tt-sub">reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</div>${astuce}`);
     };
     gNoeuds.on('pointerenter', (evt, n) => { survole = n; if (evt.shiftKey) montrerVoisins(n); })
       .on('pointermove', (evt, n) => { survole = n; infobulle(evt, n); if (evt.shiftKey) montrerVoisins(n); else effacerVoisins(); })
@@ -272,7 +337,7 @@
       .on('drag', (e, n) => { n.fx = e.x; n.fy = e.y; })
       .on('end', (e, n) => { if (!e.active) sim.alphaTarget(0); n.fx = null; n.fy = null; }));
 
-    /* ---------- Panneau latéral ---------- */
+    /* ---------- Panneau latéral : la fiche de l'élément sélectionné ---------- */
     const vignette = (i, sous) => `<li><button type="button" class="panneau-item" data-sel="${i.id}"><span class="ph ${esc(i.ref.visuel)}" style="width:56px;height:38px;flex:none;border-radius:8px"></span><span class="panneau-item-texte"><span class="small strong">${esc(i.ref.titre)}</span><span class="xs faint">${sous}</span></span></button></li>`;
     function rendrePanneau(n) {
       if (!panneau) return;
@@ -294,7 +359,7 @@
           <button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button>`;
       } else if (n.genre === 'i') {
         const pays = {};
-        n.sites.forEach((s) => { parType[s.type]++; pays[s.ref.pays] = (pays[s.ref.pays] || 0) + 1; });
+        n.sites.forEach((s) => { parType[s.type]++; const p = s.ref.pays_nom || s.ref.pays; pays[p] = (pays[p] || 0) + 1; });
         const paysTxt = Object.entries(pays).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, c]) => `${esc(p)} ${c}`).join(' · ');
         html = `<p class="eyebrow">Image sélectionnée</p>
           <div class="ph ${esc(n.ref.visuel)}" style="aspect-ratio:3/2" role="img" aria-label="${esc(n.ref.titre)}"><span class="ph-label">Photo d'exemple</span></div>
@@ -302,10 +367,10 @@
           <p class="small muted">par <button type="button" class="lien-bouton" data-sel="${n.auteur.id}">${esc(n.auteur.ref.nom)}</button> · ${nb(n.deg)} usages</p>
           <p class="xs faint">Usages par type de site</p>${pile(parType)}
           ${paysTxt ? `<p class="xs faint">Pays des sites : ${paysTxt}</p>` : ''}
-          <div class="panneau-actions"><a class="btn btn-sm" href="image.php?id=${n.ref.id}">Ouvrir la fiche</a><button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button></div>`;
+          <button type="button" class="btn btn-ghost btn-sm" data-action="liens">Voir tous ses liens</button>`;
       } else {
         html = `<p class="eyebrow">Site sélectionné</p>
-          <p class="tag"><span class="dot" style="background:${COULEUR[n.type]}"></span>${LABELS[n.type]} · ${esc(n.ref.pays)}</p>
+          <p class="tag"><span class="dot" style="background:${COULEUR[n.type]}"></span>${LABELS[n.type]} · ${esc(n.ref.pays_nom || n.ref.pays)}</p>
           <h2 class="t-4 strong">${esc(n.ref.nom)}</h2>
           <p class="small muted">Reprend ${n.deg} image${n.deg > 1 ? 's' : ''}</p>
           <ul class="panneau-liste">${n.images.map((i) => vignette(i, esc(i.auteur.ref.nom))).join('')}</ul>
@@ -347,79 +412,71 @@
 
     gNoeuds.on('click', (evt, n) => {
       cacher();
-      if (!explorer) { window.location.href = `explorer.php?${PARAM[n.genre]}=${n.ref.id}`; return; }
       if (etat.selection === n) { selectionner(null); return; }
       selectionner(n);
       centrerSur(n);
     }).on('keydown', (evt, n) => {
-      if (evt.key === 'Enter' || evt.key === ' ') {
-        evt.preventDefault();
-        if (!explorer) window.location.href = `explorer.php?auteur=${n.ref.id}`;
-        else { selectionner(n); centrerSur(n); }
-      }
+      if (evt.key === 'Enter' || evt.key === ' ') { evt.preventDefault(); selectionner(n); centrerSur(n); }
     });
     // Clic sur le fond : on désélectionne
-    svg.select('.fond').on('click', () => { if (explorer && etat.selection) selectionner(null); });
+    fond.on('click', () => { if (etat.selection) selectionner(null); });
 
-    if (explorer) {
-      document.querySelectorAll('[data-filtre-type]').forEach((b) => b.addEventListener('click', () => {
-        const t = b.dataset.filtreType;
-        const on = b.getAttribute('aria-pressed') !== 'true';
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        on ? etat.types.add(t) : etat.types.delete(t);
+    document.querySelectorAll('[data-filtre-type]').forEach((b) => b.addEventListener('click', () => {
+      const t = b.dataset.filtreType;
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      on ? etat.types.add(t) : etat.types.delete(t);
+      appliquer();
+    }));
+    document.querySelectorAll('[data-voir]').forEach((c) => c.addEventListener('change', () => { etat.voir[c.dataset.voir] = c.checked; appliquer(); }));
+    const moisListe = Array.from(new Set(liens.map((l) => l.mois))).sort();
+    const curseur = document.getElementById('periode');
+    const etqPeriode = document.getElementById('periode-valeur');
+    if (curseur && moisListe.length) {
+      curseur.max = String(moisListe.length - 1);
+      curseur.value = curseur.max;
+      const fmt = (m) => { const [an, mm] = m.split('-'); return `${MOIS[+mm - 1]} ${an}`; };
+      const maj = () => {
+        const m = moisListe[+curseur.value];
+        etat.mois = +curseur.value === moisListe.length - 1 ? null : m;
+        etqPeriode.textContent = `jusqu’à ${fmt(m)}`;
         appliquer();
-      }));
-      document.querySelectorAll('[data-voir]').forEach((c) => c.addEventListener('change', () => { etat.voir[c.dataset.voir] = c.checked; appliquer(); }));
-      const moisListe = Array.from(new Set(liens.map((l) => l.mois))).sort();
-      const curseur = document.getElementById('periode');
-      const etqPeriode = document.getElementById('periode-valeur');
-      if (curseur && moisListe.length) {
-        curseur.max = String(moisListe.length - 1);
-        curseur.value = curseur.max;
-        const fmt = (m) => { const [an, mm] = m.split('-'); return `${MOIS[+mm - 1]} ${an}`; };
-        const maj = () => {
-          const m = moisListe[+curseur.value];
-          etat.mois = +curseur.value === moisListe.length - 1 ? null : m;
-          etqPeriode.textContent = `jusqu’à ${fmt(m)}`;
-          appliquer();
-        };
-        curseur.addEventListener('input', maj);
-        document.getElementById('periode-debut').textContent = fmt(moisListe[0]);
-        maj();
-      }
-      const champ = document.getElementById('trouver');
-      if (champ) {
-        let attente = null;
-        champ.addEventListener('input', () => {
-          clearTimeout(attente);
-          attente = setTimeout(() => {
-            const t = champ.value.trim().toLowerCase();
-            if (t.length < 2) return;
-            const n = auteurs.find((a) => a.ref.nom.toLowerCase().includes(t)) || images.find((i) => i.ref.titre.toLowerCase().includes(t))
-              || sites.find((s) => s.ref.nom.toLowerCase().includes(t));
-            if (!n) return;
-            selectionner(n);
-            centrerSur(n);
-          }, 250);
-        });
-      }
+      };
+      curseur.addEventListener('input', maj);
+      document.getElementById('periode-debut').textContent = fmt(moisListe[0]);
+      maj();
+    }
+    const champ = document.getElementById('trouver');
+    if (champ) {
+      let attente = null;
+      champ.addEventListener('input', () => {
+        clearTimeout(attente);
+        attente = setTimeout(() => {
+          const t = champ.value.trim().toLowerCase();
+          if (t.length < 2) return;
+          const n = auteurs.find((a) => a.ref.nom.toLowerCase().includes(t)) || images.find((i) => i.ref.titre.toLowerCase().includes(t))
+            || sites.find((s) => s.ref.nom.toLowerCase().includes(t));
+          if (!n) return;
+          selectionner(n);
+          centrerSur(n);
+        }, 250);
+      });
     }
 
     /* ---------- Lancement ---------- */
     tailles();
+    const q = new URLSearchParams(window.location.search);
     let initial = null;
-    if (explorer) {
-      const q = new URLSearchParams(window.location.search);
-      for (const [g, p] of Object.entries(PARAM)) if (q.get(p)) initial = parId.get(g + q.get(p));
-      if (!initial && el.dataset.selection) initial = parId.get(el.dataset.selection);
-      selectionner(initial || null);
-    }
-    // Arrivée depuis un lien (?auteur=, ?image=, ?site=) : on zoome une seule fois, à la fin de la mise en place
-    let dejaZoome = false;
+    for (const [g, p] of Object.entries(PARAM)) if (q.get(p)) initial = parId.get(g + q.get(p));
+    const depuisAdresse = !!initial;
+    if (!initial && el.dataset.selection) initial = parId.get(el.dataset.selection);
+    selectionner(initial || null);
+    // Ouverture sur un élément (?auteur=, ?image=, ?site=) : on le recentre une fois la mise en place presque finie
+    let dejaCentre = false;
     const fin = () => {
-      if (dejaZoome) return;
-      dejaZoome = true;
-      if (initial && new URLSearchParams(window.location.search).toString()) centrerSur(initial);
+      if (dejaCentre) return;
+      dejaCentre = true;
+      if (depuisAdresse) centrerSur(initial);
     };
     if (reduit) {
       for (let i = 0; i < 320; i++) sim.tick();
