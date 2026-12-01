@@ -14,6 +14,7 @@ Ce dépôt rassemble la recherche et le design de l'interface web. Le cœur du p
 | [docs/04-depots-open-source.md](docs/04-depots-open-source.md) | Dépôts GitHub de data-visualisation à reprendre ou dont s'inspirer, licences, stack recommandée |
 | [docs/05-ecrans-et-themes.md](docs/05-ecrans-et-themes.md) | Les 12 écrans et le thème retenu |
 | [docs/06-donnees.md](docs/06-donnees.md) | Le jeu de données d'exemple : tables, profils des auteurs, règles de génération |
+| [docs/format-donnees/](docs/format-donnees/README.md) | Format des données à nous fournir : 4 fichiers CSV avec 1 exemple chacun, schéma et règles |
 | [docs/annexe-technique.md](docs/annexe-technique.md) | En bref : d'où viendraient les données (hors interface) |
 
 ## L'essentiel
@@ -23,7 +24,7 @@ Ce dépôt rassemble la recherche et le design de l'interface web. Le cœur du p
 3. **Le réseau est l'image de marque de RobinIA**, inspiré du graphe de communautés de l'image de référence 2. Pour qu'il reste lisible : regrouper les sites par type, étiqueter les grappes, ne nommer que les plus gros nœuds.
 4. **5 couleurs de catégorie**, une par type de site, validées pour le daltonisme et le contraste, toujours dans le même ordre.
 5. **Stack conseillée** : sigma.js + graphology pour le réseau, D3 pour les graphiques sur mesure, MapLibre pour les cartes. Toutes sous licence libre (MIT, ISC ou BSD).
-6. **Thème retenu : Constellation** (fond noir, cyan lumineux, nœuds qui brillent).
+6. **Le prototype a un thème clair et sobre** (fond blanc, police du système, points pleins). Le thème Constellation reste celui des maquettes.
 
 ## Images de référence
 
@@ -42,7 +43,7 @@ Pour l'instant, le site tient en **une seule page** : le réseau auteurs → ima
 - chercher un auteur, une image ou un site ;
 - ouvrir directement sur un élément : `?auteur=1`, `?image=12` ou `?site=5`.
 
-**Stack** : PHP 8 sans framework, SQLite, JavaScript avec [D3.js](https://d3js.org) 7.9 (chargé depuis jsDelivr), CSS du thème Constellation. Pas d'étape de compilation.
+**Stack** : PHP 8 sans framework, SQLite, JavaScript avec [D3.js](https://d3js.org) 7.9 (chargé depuis jsDelivr), un CSS court au thème clair. Pas d'étape de compilation.
 
 **Lancer le site** (PHP 8 avec l'extension `pdo_sqlite`) :
 
@@ -61,8 +62,8 @@ Puis ouvrir http://localhost:8000. La première commande crée `data/robinia.sql
 | Fichier | Contenu |
 |---|---|
 | `public/index.php` | La page : barre du haut, zone du réseau, panneau latéral |
-| `public/assets/js/reseau.js` | Le réseau (D3-force) : mise en page, zoom, sélection, filtres, fiche du panneau |
-| `public/assets/css/robinia.css` | Thème Constellation et mise en page plein écran |
+| `public/reseau.js` | Le réseau (D3-force) : mise en page, zoom, sélection, filtres, fiche du panneau |
+| `public/style.css` | Thème clair et mise en page plein écran |
 | `src/bootstrap.php` | Connexion à la base, types de site, pays |
 | `src/donnees.php` | La requête qui fournit au réseau ses auteurs, images, sites et liens |
 | `data/` | Schéma SQL et script de données d'exemple |

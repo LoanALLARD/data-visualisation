@@ -9,7 +9,7 @@ Le prototype tourne sur une base SQLite fictive, créée par `php data/seed.php`
 | Table | Contenu | Volume |
 |---|---|---|
 | `auteurs` | Nom, métier, ville | 10 |
-| `images` | Titre, auteur, lieu, licence, date de création, photo d'exemple | 44 |
+| `images` | Titre, auteur, lieu, licence, date de création, lien vers l'image (vide pour les exemples) | 44 |
 | `sites` | Nom, type de site, pays | 64 |
 | `usages` | Une image reprise par un site : date de première apparition, usage commercial ou non, statut | environ 400 |
 

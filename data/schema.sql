@@ -23,7 +23,7 @@ CREATE TABLE images (
   lieu      TEXT NOT NULL,
   licence   TEXT NOT NULL,
   cree_le   TEXT NOT NULL,          -- AAAA-MM-JJ
-  visuel    TEXT NOT NULL,          -- classe CSS de la photo d'exemple (ph-1 à ph-8)
+  url_image TEXT,                   -- lien vers l'image (vide pour les données d'exemple)
   ref       TEXT NOT NULL UNIQUE    -- numéro de fiche, ex. RB-2025-0412-0087
 );
 

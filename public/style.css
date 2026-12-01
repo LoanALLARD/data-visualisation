@@ -1,0 +1,99 @@
+/* RobinIA : thème clair et sobre. */
+:root { --texte: #1d1d1f; --discret: #6b6b6b; --trait: #e6e6e6; --survol: #f3f3f4; --fond: #fafafa; --lien: #0b57d0; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template-columns: 1fr 340px; overflow: hidden;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texte); background: #fff;
+}
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 13px; margin: 0 0 10px; color: #444; }
+h3 { font-size: 12px; margin: 18px 0 8px; color: #444; }
+p { margin: 0 0 6px; }
+.discret { color: var(--discret); }
+button, input[type="search"] { font: inherit; color: inherit; background: #fff; border: 1px solid var(--trait); border-radius: 6px; }
+button { padding: 5px 10px; cursor: pointer; }
+button:hover { background: var(--survol); }
+:focus-visible { outline: 2px solid var(--lien); outline-offset: 2px; }
+
+/* Couleur de chaque type de site */
+.presse { --c: #3f8ff4; } .reseaux { --c: #14bb9e; } .blogs { --c: #8747d7; } .ecommerce { --c: #cb6c0f; } .ia { --c: #c33887; }
+i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--c); }
+i.auteur { background: var(--texte); }
+i.image { background: #8a8a8a; }
+
+/* Mise en page : le réseau à gauche, le panneau à droite */
+main { display: flex; flex-direction: column; min-width: 0; }
+header { display: flex; align-items: baseline; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--trait); }
+header p { margin: 0; }
+header .discret { margin-left: auto; font-size: 13px; }
+#reseau { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--fond); cursor: grab; }
+#reseau svg { display: block; width: 100%; height: 100%; }
+
+/* Commandes posées sur le réseau : de petits blocs blancs */
+.commandes { position: absolute; inset: 14px 14px auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; pointer-events: none; }
+.commandes > *, .zoom { pointer-events: auto; background: #fff; border: 1px solid var(--trait); border-radius: 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+.filtres { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; }
+.filtres button { border: 0; }
+.filtres [aria-pressed="false"] { opacity: .4; }
+#recherche { width: 280px; height: 38px; padding: 0 12px; }
+.zoom { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; overflow: hidden; }
+.zoom button { width: 34px; height: 34px; padding: 0; font-size: 16px; border: 0; border-radius: 0; }
+.zoom button + button { border-top: 1px solid var(--trait); }
+
+/* Panneau */
+aside { overflow-y: auto; border-left: 1px solid var(--trait); }
+aside section { padding: 18px 20px; border-bottom: 1px solid var(--trait); }
+aside label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+#periode { width: 100%; margin: 4px 0 8px; }
+.symboles { list-style: none; margin: 0 0 10px; padding: 0; }
+.symboles li { display: flex; align-items: center; padding: 2px 0; }
+.symboles i { margin-right: 4px; }
+.symboles i:last-of-type { margin-right: 8px; }
+
+/* Fiche de l'élément sélectionné */
+#fiche { padding: 20px; }
+#fiche h2 { font-size: 20px; margin: 0 0 2px; color: var(--texte); }
+#fiche img { width: 100%; margin-bottom: 10px; border-radius: 6px; }
+.genre { display: flex; align-items: center; font-size: 12px; color: var(--discret); }
+.chiffres { display: flex; gap: 28px; margin: 16px 0 0; }
+.chiffres dt { font-size: 12px; color: var(--discret); }
+.chiffres dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.barre { display: flex; gap: 1px; height: 8px; margin-bottom: 8px; overflow: hidden; border-radius: 3px; }
+.barre span { background: var(--c); }
+.legende, .liste { list-style: none; margin: 0; padding: 0; }
+.legende li { display: flex; align-items: center; padding: 1px 0; font-size: 13px; }
+.legende b { margin-left: auto; font-weight: 600; }
+.liste { border-top: 1px solid var(--trait); }
+.liste button { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 8px 4px; text-align: left; border: 0; border-bottom: 1px solid var(--trait); border-radius: 0; background: none; }
+.liste button:hover { background: var(--survol); }
+.liste small { flex: none; color: var(--discret); }
+button.large { width: 100%; margin-top: 16px; padding: 8px; }
+.lien-texte { padding: 0; border: 0; background: none; color: var(--lien); text-decoration: underline; }
+
+/* Réseau */
+.lien { stroke: var(--c); stroke-opacity: .3; }
+.lien.possede { stroke: #999; stroke-opacity: .7; }
+.point { stroke: #fff; cursor: pointer; }
+.point.auteur { fill: var(--texte); }
+.point.image { fill: #8a8a8a; }
+.point.site { fill: var(--c); }
+.etiquette, .groupe { text-anchor: middle; paint-order: stroke; stroke: var(--fond); stroke-width: 3px; pointer-events: none; }
+.etiquette.auteur { font-weight: 600; }
+.etiquette.image { fill: #555; }
+.groupe { font-weight: 600; fill: #555; }
+.anneau { fill: none; stroke: var(--texte); stroke-dasharray: 3 2; pointer-events: none; }
+.pale { opacity: .12; }
+#reseau.apercu .point:not(.vu), #reseau.apercu .lien:not(.vu) { opacity: .08; }
+#reseau.apercu .vu { opacity: 1; stroke-opacity: .9; }
+
+/* Bulle d'information */
+#bulle { position: fixed; z-index: 1; max-width: 260px; padding: 7px 10px; pointer-events: none; font-size: 13px; background: #fff; border: 1px solid var(--trait); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+#bulle small { color: var(--discret); }
+
+@media (max-width: 800px) {
+  body { grid-template-columns: 1fr; height: auto; overflow: auto; }
+  main { height: 80vh; }
+  header .discret { display: none; }
+  aside { border-left: 0; border-top: 1px solid var(--trait); }
+}

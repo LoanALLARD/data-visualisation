@@ -1,27 +1,19 @@
 <?php
-// RobinIA : données du réseau auteurs → images → sites.
+// RobinIA : les données du réseau auteurs → images → sites.
 
-declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
-/**
- * Tout ce que le réseau affiche : les auteurs, leurs images, les sites qui les reprennent
- * et les liens image → site (avec le mois de la reprise, pour le filtre de période).
- */
 function reseau(): array
 {
-    $sites = q('SELECT id, nom, type, pays FROM sites WHERE id IN (SELECT DISTINCT site_id FROM usages) ORDER BY id');
+    $sites = q('SELECT id, nom, type, pays FROM sites WHERE id IN (SELECT site_id FROM usages)');
     foreach ($sites as &$s) {
-        $s['pays_nom'] = pays_nom($s['pays']);
+        $s['pays_nom'] = RB_PAYS[$s['pays']] ?? $s['pays'];
     }
-    unset($s);
     return [
-        'auteurs' => q('SELECT id, nom, metier, ville FROM auteurs ORDER BY id'),
-        'images' => q('SELECT id, auteur_id, titre, visuel FROM images ORDER BY id'),
+        'auteurs' => q('SELECT id, nom, metier, ville FROM auteurs'),
+        'images' => q('SELECT id, auteur_id, titre, url_image FROM images'),
         'sites' => $sites,
-        'liens' => array_map(
-            fn ($l) => ['i' => (int) $l['image_id'], 's' => (int) $l['site_id'], 'm' => substr($l['vu_le'], 0, 7)],
-            q('SELECT image_id, site_id, vu_le FROM usages')
-        ),
+        // un lien = une image vue sur un site, avec le mois (pour le filtre de période)
+        'liens' => q('SELECT image_id AS i, site_id AS s, substr(vu_le, 1, 7) AS m FROM usages'),
     ];
 }

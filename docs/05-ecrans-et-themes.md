@@ -34,6 +34,8 @@ Les données affichées sont des exemples, autour d'une autrice fictive (Camille
 
 ## Thème retenu : Constellation
 
+> Le prototype en ligne utilise pour l'instant un thème clair et sobre, plus simple à faire évoluer. Constellation reste le thème des maquettes.
+
 Choisi le 27 novembre 2026, parmi quatre propositions (Nuit de données, Sherwood, Éditorial, Constellation).
 
 - Fond noir profond `#07070C`, surfaces `#0F1018`, texte `#ECEDF7`
